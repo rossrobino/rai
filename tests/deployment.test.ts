@@ -39,10 +39,18 @@ const pkg = JSON.parse(
 );
 
 test("the Vercel output registers one daily valuation snapshot", () => {
-	assert.match(config, /expiration:\s*600/);
+	assert.match(config, /expiration:\s*86400/);
 	assert.match(
 		config,
 		/\{ path: "\/api\/cron\/snapshot-valuations", schedule: "0 12 \* \* \*" \}/,
+	);
+});
+
+test("the snapshot job runs in a function without ISR", () => {
+	assert.match(config, /new URL\("cron\.func", functions\)/);
+	assert.match(
+		config,
+		/output\.routes\.unshift\(\{\s*src: "\^\/api\/cron\/\(\.\*\)\$",\s*dest: "\/cron\?__pathname=api\/cron\/\$1"/,
 	);
 });
 

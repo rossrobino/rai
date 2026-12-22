@@ -83,9 +83,11 @@ Vercel project before deploying. The generated deployment configuration register
 fits the Hobby plan’s daily cron limit. Vercel sends `CRON_SECRET` as a bearer
 token; the route rejects unauthenticated requests and is marked `no-store`.
 
-ISR and the snapshot job are independent. The job writes one observation per
-US Eastern calendar date. Company pages read the saved history during server rendering and can
-remain cached for up to the configured 10-minute ISR interval after a write.
+ISR and the snapshot job are independent: the build gives `/api/cron/*` its own
+copy of the function without ISR, so a cached response never stands in for a run.
+The job writes one observation per US Eastern calendar date. Company pages read
+the saved history during server rendering. A page is cached for a day; the first
+visit after that still gets the saved page while a new one renders.
 Repeated job requests on the same US Eastern calendar date are idempotent. The
 same job makes one Alpha Vantage request and stores any previously unseen QQQ
 daily closes returned by the compact `TIME_SERIES_DAILY` response. A QQQ failure
@@ -94,7 +96,7 @@ does not discard the primary valuation snapshot.
 ## Public API
 
 Open `/api` for the endpoint directory. The public read-only endpoints allow
-cross-origin `GET` requests and use the same 10-minute ISR window as the site.
+cross-origin `GET` requests and use the same one-day ISR window as the site.
 No API key is required.
 
 Monetary values are expressed in millions of US dollars. Probabilities and
@@ -136,7 +138,7 @@ with OVR schemas from `src/server/company-schema.ts`. Each assignment declares:
 - claim semantics and source-rule URLs where applicable.
 
 Live Polymarket responses are fetched inside streamed server components when
-possible. Requests have an eight-second timeout. Successful Gamma event
+possible. Requests have an eight-second timeout and are tried twice. Successful Gamma event
 responses are cached in memory for 60 seconds and participant lookups for five
 minutes. Failed requests are not cached. The cache resets with the server.
 

@@ -66,15 +66,18 @@ async function json(url: string, ttl = 60_000) {
 	const found = cache.get(url);
 	if (found && found.expires > Date.now()) return found.request;
 
-	const request = fetch(url, {
-		headers: { accept: "application/json" },
-		signal: AbortSignal.timeout(8_000),
-	}).then(async (response) => {
+	const load = async () => {
+		const response = await fetch(url, {
+			headers: { accept: "application/json" },
+			signal: AbortSignal.timeout(8_000),
+		});
 		if (!response.ok) {
 			throw new Error(`Polymarket returned HTTP ${response.status}.`);
 		}
 		return response.json() as Promise<unknown>;
-	});
+	};
+	// Tried twice: a page rendered without its market data is cached for a day.
+	const request = load().catch(load);
 	cache.set(url, { expires: Date.now() + ttl, request });
 
 	try {

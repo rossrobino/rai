@@ -2,14 +2,15 @@ import { adapter } from "@domcojs/vercel";
 import { katex } from "@mdit/plugin-katex";
 import { md } from "@robino/md";
 import { domco } from "domco";
-import { readFile, writeFile } from "node:fs/promises";
+import { cp, readFile, writeFile } from "node:fs/promises";
 import { defineConfig, loadEnv } from "vite";
 import { MethodSchema } from "./src/server/method-schema.ts";
 
 const deployment = await adapter({
 	config: { maxDuration: 60 },
 	isr: {
-		expiration: 600,
+		// once a day: most visits are from search bots, and each refresh costs CPU
+		expiration: 86400,
 		allowQuery: ["method", "view"],
 	},
 });
@@ -18,6 +19,16 @@ deployment.run = async () => {
 	await run?.();
 	const file = new URL(".vercel/output/config.json", import.meta.url);
 	const output = JSON.parse(await readFile(file, "utf8"));
+	// The snapshot job gets a copy of the function without ISR. It runs once a
+	// day, so a response cached for a day could stand in for a run.
+	const functions = new URL(".vercel/output/functions/", import.meta.url);
+	await cp(new URL("fn.func", functions), new URL("cron.func", functions), {
+		recursive: true,
+	});
+	output.routes.unshift({
+		src: "^/api/cron/(.*)$",
+		dest: "/cron?__pathname=api/cron/$1",
+	});
 	output.crons = [
 		{ path: "/api/cron/snapshot-valuations", schedule: "0 12 * * *" },
 	];
