@@ -1,16 +1,18 @@
 # Rai
 
-Rai is an open-source site that turns prediction-market odds into plain
-estimates. Today it covers what private companies are worth and when the next AI
-models will ship.
+[Rai](https://rai.robino.dev) is an open-source site that turns prediction-market
+odds into plain estimates. It covers what private companies are worth and when
+the next AI models will ship.
 
-The MVP intentionally uses one external market-data source: Polymarket. It
-stores one daily valuation observation in Turso so changes can be inspected over
-time.
+All of its odds come from one source, Polymarket. Rai stores one valuation of
+each company a day in Turso, so changes can be followed over time. Release dates
+are not stored yet.
 
 ## What Rai calculates
 
-For values, Rai implements two component methods and one ensemble:
+### Values
+
+Rai implements two component methods and one ensemble:
 
 1. **Prediction-market IPO ladder** — estimates an IPO-cap current equivalent
    from mutually exclusive first-day public market-cap outcomes. The future IPO
@@ -26,8 +28,8 @@ For values, Rai implements two component methods and one ensemble:
 
 The headline value is the ensemble result. Component estimates, their
 range, weights, assumptions, and source calculations remain visible for audit.
-With the MVP’s single Polymarket evidence family, each distinct available
-method receives equal total weight.
+Polymarket is the only evidence family today, so each available method receives
+equal total weight.
 
 ### Coverage maintains itself
 
@@ -55,12 +57,19 @@ When a change to the methods makes new values incomparable with old ones, set
 `methodRevision` in `src/server/history.ts` to the first US Eastern day recorded
 with the new methods. Changes are not measured across that date.
 
-Separately, the releases page estimates when each major AI lab will ship its
-next models. It discovers open Polymarket “released by” events through the
+### Release dates
+
+The releases page estimates when each major AI lab will ship its next models. It
+discovers open Polymarket “released by” events through the
 `ai-releases` tag, so new markets appear without configuration. Labs and their
 tags are listed in `src/server/releases.ts`. The expected date is where the
 fitted probability crosses 50%, interpolated linearly between deadlines. Rai
 does not extrapolate past the last deadline.
+
+Rai follows Anthropic, OpenAI, Google, SpaceXAI, Meta, DeepSeek, Alibaba,
+Moonshot AI, Z.ai, Mistral, Microsoft, Amazon, and SSI. A new lab needs an entry
+in `labs`, and shows up once it has a market or a past release. Amazon has no
+release markets yet, so it only shows a past one.
 
 Past releases in 2026 are listed in `src/server/release-history.ts`, mostly from
 the labs’ own release notes. Later ones are added from the same tag: market rules
@@ -168,9 +177,11 @@ metadata where numeric valuation data is returned.
 ## Routes
 
 - `/` — links to the valuations and releases pages
-- `/valuations` — the Rai Index chart and the current estimate for every company
+- `/valuations` — the Rai Index chart beside the current estimate for every
+  company
 - `/dashboard` — redirects to `/valuations`
-- `/companies/:name` — derived valuation and company method directory
+- `/companies/:name` — a company’s estimate, history, and methods, with upcoming
+  models if it is also an AI lab
 - `/companies/:name?method=:method` — a method’s current calculation and audit
 - `/api` — public API directory
 - `/api/companies` — public company and method catalog
@@ -180,11 +191,16 @@ metadata where numeric valuation data is returned.
 - `/api/status` — uncached health of the market data and daily snapshot
 - `/methodology` — how values and dates are estimated, and every method
 - `/methodology/:method` — build-time-rendered methodology document
-- `/releases` — a timeline of past and expected AI model releases for each lab,
-  and the expected dates in chronological order
-- `/roadmap` — public research, data-source, and product roadmap
+- `/releases` — a chart of past and expected AI model releases for each lab, and
+  a list of the expected dates in order, as two tabs
+- `/roadmap` — what may come next and what has shipped, both edited by hand in
+  `src/server/roadmap.ts`
 
 All internal links use OVR route anchors.
+
+On wide screens the navigation sits to the left of the page, and on narrow ones
+above it. Pages of text keep a readable width. A page whose `main` has the `wide`
+class, such as `/valuations` and `/releases`, uses the whole width.
 
 ## Data model and runtime behavior
 

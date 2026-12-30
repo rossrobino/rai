@@ -126,7 +126,8 @@ export function Layout(props: {
 				<footer>
 					<p>
 						Independent research from public prediction-market data. Not
-						investment advice.
+						investment advice. Open source on{" "}
+						<a href="https://github.com/rossrobino/rai">GitHub</a>.
 					</p>
 				</footer>
 			</body>
