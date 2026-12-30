@@ -43,7 +43,10 @@ test("the Rai Stone remains a clearly bounded research concept", () => {
 
 test("the roadmap is a public OVR route in the primary navigation", () => {
 	assert.match(routes, /export const roadmap = Route\.get\("\/roadmap"/);
-	assert.match(routes, /<roadmap\.Anchor>Roadmap<\/roadmap\.Anchor>/);
+	assert.match(
+		routes,
+		/<roadmap\.Anchor[^>]*>\s*Roadmap\s*<\/roadmap\.Anchor>/,
+	);
 	assert.match(routes, /title="Roadmap"/);
 	assert.match(routes, /description="Rai’s public roadmap/);
 });

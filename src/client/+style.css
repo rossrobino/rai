@@ -35,7 +35,7 @@
 		line-height: var(--line-height-3);
 		margin-inline: auto;
 		grid-template-columns: minmax(0, 1fr);
-		max-inline-size: 81rem;
+		max-inline-size: calc(78rem + 2 * var(--size-5));
 		padding: var(--size-5);
 
 		/* Text is centered under the header. A wide page lines up with it. */
@@ -72,12 +72,51 @@
 				display: flex;
 				font-size: var(--font-size-1);
 				gap: var(--size-4);
+
+				&:has([aria-current]) a:not([aria-current], :hover) {
+					color: var(--muted);
+				}
 			}
 		}
 
 		> footer {
 			color: var(--muted);
 			font-size: var(--font-size-1);
+		}
+
+		/* The navigation moves beside the page where a wide page still fits. */
+		@media (min-width: 72rem) {
+			--nav: 7rem;
+
+			column-gap: var(--size-7);
+			grid-template-columns: var(--nav) minmax(0, 1fr);
+			grid-template-rows: auto 1fr;
+			max-inline-size: calc(
+				78rem + var(--nav) + var(--size-7) + 2 * var(--size-5)
+			);
+			padding-block-start: var(--size-6);
+
+			> :is(main, footer) {
+				grid-column: 2;
+				justify-self: start;
+			}
+
+			> header {
+				align-items: start;
+				align-self: start;
+				flex-direction: column;
+				gap: var(--size-5);
+				grid-row: 1 / span 2;
+				inset-block-start: var(--size-6);
+				justify-content: start;
+				position: sticky;
+
+				nav {
+					display: grid;
+					font-size: var(--font-size-2);
+					gap: var(--size-2);
+				}
+			}
 		}
 	}
 
@@ -128,7 +167,8 @@
 		}
 
 		> section:not(.list),
-		> .view > section:not(.list) {
+		> .view > section:not(.list),
+		> .columns > div > section {
 			display: grid;
 			gap: var(--size-3);
 			grid-template-columns: minmax(0, 1fr);
@@ -393,7 +433,11 @@
 		margin-block-start: calc(var(--size-3) * -1);
 	}
 
-	/* Dated releases beside those without a date, where there is room. */
+	.wide {
+		container: page / inline-size;
+	}
+
+	/* Two halves of a wide page, one above the other where there is no room. */
 	.columns {
 		display: grid;
 		gap: var(--size-6) var(--size-8);
@@ -405,8 +449,27 @@
 			grid-template-columns: minmax(0, 1fr);
 		}
 
-		@media (min-width: 62rem) {
+		> div:empty {
+			display: none;
+		}
+
+		@container page (min-width: 56rem) {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
+
+			/* About as tall as the list beside it. */
+			.history-chart {
+				block-size: 32rem;
+			}
+		}
+
+		@container page (min-width: 56rem) and (max-width: 70rem) {
+			.companies {
+				grid-template-columns: 1fr auto auto;
+
+				span:nth-child(2) {
+					display: none;
+				}
+			}
 		}
 	}
 
@@ -655,6 +718,15 @@
 		.line > span {
 			color: var(--muted);
 			padding-block-start: 10px;
+		}
+
+		/* Makes a row easy to follow across the chart. */
+		.line:is(:hover, :focus-within) {
+			&,
+			> span {
+				background-color: var(--muted-background);
+				color: var(--foreground);
+			}
 		}
 
 		.line text {
