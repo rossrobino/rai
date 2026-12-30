@@ -1,6 +1,6 @@
 import { monotone } from "@/server/model";
 
-/** Labs in display order, matched to events by Polymarket tag. */
+/** Labs, matched to events by Polymarket tag. */
 export const labs = [
 	{ slug: "anthropic", name: "Anthropic", tags: ["anthropic"] },
 	{ slug: "openai", name: "OpenAI", tags: ["openai"] },
@@ -15,7 +15,7 @@ export const labs = [
 	{ slug: "microsoft", name: "Microsoft", tags: ["microsoft"] },
 	{
 		slug: "ssi",
-		name: "Safe Superintelligence",
+		name: "SSI",
 		tags: ["safe-superintelligence"],
 	},
 ];
@@ -119,19 +119,12 @@ export function estimateRelease(
 	};
 }
 
-/** Earliest median first, then undated releases by how close they came. */
+/** Earliest expected date first, then undated releases by last deadline. */
 export function compareReleases(a: Release, b: Release) {
 	if (a.median && b.median) return a.median.localeCompare(b.median);
 	if (a.median || b.median) return a.median ? -1 : 1;
-	return b.lastProbability - a.lastProbability;
-}
-
-/** Groups releases by lab, leaving out labs without an open market. */
-export function groupReleases(releases: Release[]) {
-	return labs.flatMap((lab) => {
-		const [next, ...later] = releases
-			.filter((release) => release.lab === lab.slug)
-			.sort(compareReleases);
-		return next ? [{ ...lab, next, releases: [next, ...later] }] : [];
-	});
+	return (
+		a.lastDeadline.localeCompare(b.lastDeadline) ||
+		b.lastProbability - a.lastProbability
+	);
 }

@@ -15,7 +15,7 @@ export function Layout(props: {
 	const title = `${props.title} · Rai`;
 	const description =
 		props.description ??
-		"Rai estimates private-company valuations from prediction-market data.";
+		"Rai turns prediction-market odds into estimates: what private companies are worth, and when the next AI models will ship.";
 	const image = new URL(og, "https://rai.robino.dev").href;
 
 	return (
@@ -47,7 +47,7 @@ export function Layout(props: {
 				<meta property="og:image:height" content="630" />
 				<meta
 					property="og:image:alt"
-					content="Rai — private-company valuations from prediction-market data"
+					content="Rai — estimates from prediction markets"
 				/>
 				<meta name="twitter:card" content="summary_large_image" />
 				<meta name="twitter:title" content={title} />
@@ -55,7 +55,7 @@ export function Layout(props: {
 				<meta name="twitter:image" content={image} />
 				<meta
 					name="twitter:image:alt"
-					content="Rai — private-company valuations from prediction-market data"
+					content="Rai — estimates from prediction markets"
 				/>
 				<link rel="icon" href={mark} type="image/svg+xml" />
 				{[sans, mono].map((font) => (

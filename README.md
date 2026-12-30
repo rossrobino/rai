@@ -1,7 +1,8 @@
 # Rai
 
-Rai is an open-source research interface that converts public Polymarket prices
-into derived current private-company valuations.
+Rai is an open-source research interface that turns public Polymarket prices into
+estimates: what private companies are worth, and when the next AI models will
+ship.
 
 The MVP intentionally uses one external market-data source: Polymarket. It
 stores one daily valuation observation in Turso so changes can be inspected over
@@ -146,8 +147,9 @@ metadata where numeric valuation data is returned.
 
 ## Routes
 
-- `/` — current estimate for every company
-- `/dashboard` — redirects to `/`
+- `/` — largest valuations and next AI releases
+- `/valuations` — current estimate for every company
+- `/dashboard` — redirects to `/valuations`
 - `/companies/:name` — derived valuation and company method directory
 - `/companies/:name?method=:method` — a method’s current calculation and audit
 - `/api` — public API directory
@@ -158,7 +160,7 @@ metadata where numeric valuation data is returned.
 - `/api/status` — uncached health of the market data and daily snapshot
 - `/methodology` — method directory
 - `/methodology/:method` — build-time-rendered methodology document
-- `/releases` — expected AI model release dates by lab
+- `/releases` — expected AI model release dates in chronological order
 - `/roadmap` — public research, data-source, and product roadmap
 
 All internal links use OVR route anchors.

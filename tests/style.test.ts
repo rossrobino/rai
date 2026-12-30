@@ -79,7 +79,7 @@ test("every page gets shared Open Graph and Twitter card metadata", () => {
 test("the old dashboard address leads to the company list", () => {
 	assert.match(
 		routes ?? "",
-		/Route\.get\("\/dashboard", \(c\) => c\.redirect\("\/", 301\)\)/,
+		/"\/dashboard", \(c\) =>\s*c\.redirect\("\/valuations", 301\)/,
 	);
 });
 

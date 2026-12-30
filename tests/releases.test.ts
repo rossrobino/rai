@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fetchReleaseMarkets } from "../src/server/polymarket";
 import {
+	compareReleases,
 	estimateRelease,
-	groupReleases,
 	releaseDeadline,
 	releaseName,
 	type Release,
@@ -87,16 +87,19 @@ test("a later deadline is never less likely than an earlier one", () => {
 	assert.equal(result?.median, "2027-01-31");
 });
 
-test("each lab leads with its earliest expected release", () => {
+test("releases are listed in chronological order, undated ones last", () => {
 	const all = [
 		release([["2027-01-31", 0.1]]),
 		release([["2027-03-31", 0.9]]),
 		release([["2027-01-31", 0.9]]),
 		release([["2027-01-31", 0.4]]),
 	].filter((value): value is Release => value != null);
-	const [group, ...others] = groupReleases(all);
-	assert.equal(others.length, 0);
-	assert.deepEqual(group?.releases, [all[2], all[1], all[3], all[0]]);
+	assert.deepEqual(all.toSorted(compareReleases), [
+		all[2],
+		all[1],
+		all[3],
+		all[0],
+	]);
 });
 
 test("only dated model release events from known labs are kept", async (t) => {

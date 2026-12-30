@@ -43,8 +43,9 @@ import {
 } from "@/server/polymarket";
 import { getMethodProviders } from "@/server/providers";
 import {
+	compareReleases,
 	estimateRelease,
-	groupReleases,
+	labs,
 	type Release,
 } from "@/server/releases";
 import { roadmapItems, type RoadmapItem } from "@/server/roadmap";
@@ -70,6 +71,7 @@ function Navigation() {
 				Rai
 			</home.Anchor>
 			<nav aria-label="Primary navigation">
+				<valuations.Anchor>Valuations</valuations.Anchor>
 				<releases.Anchor>Releases</releases.Anchor>
 				<methodologies.Anchor>Methodology</methodologies.Anchor>
 				<roadmap.Anchor>Roadmap</roadmap.Anchor>
@@ -109,6 +111,59 @@ function expose(headers: Headers) {
 }
 
 export const home = Route.get("/", async () => {
+	const { companies } = await getCatalog();
+	return (
+		<Page title="Estimates from prediction markets">
+			<main id="content">
+				<header>
+					<h1>What prediction markets expect</h1>
+					<p>
+						Rai turns market odds into plain estimates: what private companies
+						are worth, and when the next AI models will ship.
+					</p>
+				</header>
+				<section>
+					<h2>Valuations</h2>
+					<CompanyList companies={companies} limit={5} />
+					<p>
+						<valuations.Anchor>
+							All {companies.length} companies
+						</valuations.Anchor>
+					</p>
+				</section>
+				<section>
+					<h2>Next AI releases</h2>
+					<NextReleases />
+				</section>
+				<footer>
+					<p>* Wide bid–ask spread, so the date is less reliable.</p>
+				</footer>
+			</main>
+		</Page>
+	);
+});
+
+async function NextReleases() {
+	const loaded = await loadReleases();
+	if (!loaded) return <p>Release markets are temporarily unavailable.</p>;
+
+	return (
+		<>
+			<div class="list releases flat">
+				<div>
+					{loaded.releases.slice(0, 5).map((release) => (
+						<ReleaseEstimate release={release} />
+					))}
+				</div>
+			</div>
+			<p>
+				<releases.Anchor>All {loaded.releases.length} models</releases.Anchor>
+			</p>
+		</>
+	);
+}
+
+export const valuations = Route.get("/valuations", async () => {
 	const catalog = await getCatalog();
 	return (
 		<Page
@@ -117,10 +172,10 @@ export const home = Route.get("/", async () => {
 		>
 			<main id="content">
 				<header>
-					<h1>Private companies</h1>
+					<h1>Valuations</h1>
 					<p>
-						What they may be worth today, estimated from prediction-market
-						prices.
+						What private companies may be worth today, estimated from
+						prediction-market prices.
 					</p>
 				</header>
 				<CompanyList companies={catalog.companies} />
@@ -150,10 +205,18 @@ export const home = Route.get("/", async () => {
 	);
 });
 
-/** The company list used to be a separate page. */
-export const dashboard = Route.get("/dashboard", (c) => c.redirect("/", 301));
+/** The former address of the valuations page. */
+export const dashboard = Route.get("/dashboard", (c) =>
+	c.redirect("/valuations", 301),
+);
 
-async function CompanyList({ companies }: { companies: Company[] }) {
+async function CompanyList({
+	companies,
+	limit,
+}: {
+	companies: Company[];
+	limit?: number;
+}) {
 	const rows = await Promise.all(
 		companies.map(async (config) => {
 			const [{ value: board }, previous] = await Promise.all([
@@ -186,7 +249,7 @@ async function CompanyList({ companies }: { companies: Company[] }) {
 				<span>1D</span>
 				<span>Value</span>
 			</li>
-			{rows.map(({ config, value, change, note }) => (
+			{rows.slice(0, limit).map(({ config, value, change, note }) => (
 				<li>
 					<company.Anchor params={{ name: config.slug }}>
 						<span>
@@ -222,7 +285,7 @@ export const releases = Route.get("/releases", () => (
 					The date shown is where those chances cross 50%, assuming a steady
 					rise between deadlines. The likely window runs from 25% to 75%. When
 					the last deadline is still below 50%, Rai shows “After” that deadline
-					instead of guessing.
+					instead of guessing, and lists the model under “No date yet”.
 				</p>
 				<p>
 					A “+” means that version or any higher one counts. The linked
@@ -235,27 +298,27 @@ export const releases = Route.get("/releases", () => (
 	</Page>
 ));
 
+/** Loads every open release estimate in chronological order. */
+async function loadReleases() {
+	const loaded = await fetchReleaseMarkets().catch(() => null);
+	const all = (loaded?.markets ?? [])
+		.map((market) => estimateRelease(market))
+		.filter((release): release is Release => release != null)
+		.sort(compareReleases);
+	return loaded && all.length > 0
+		? { releases: all, fetchedAt: loaded.fetchedAt }
+		: null;
+}
+
 async function ReleaseList() {
-	let loaded;
-	try {
-		loaded = await fetchReleaseMarkets();
-	} catch {
-		loaded = null;
-	}
-	const groups = groupReleases(
-		(loaded?.markets ?? [])
-			.map((market) => estimateRelease(market))
-			.filter((release): release is Release => release != null),
-	);
-	if (!loaded || groups.length === 0) {
-		return <p>Release markets are temporarily unavailable.</p>;
-	}
+	const loaded = await loadReleases();
+	if (!loaded) return <p>Release markets are temporarily unavailable.</p>;
 
 	return (
 		<>
-			{groups.map(({ slug, name, releases: all }) => (
-				<section class="list releases" id={slug}>
-					<h2>{name}</h2>
+			{[...Map.groupBy(loaded.releases, releaseMonth)].map(([month, all]) => (
+				<section class="list releases">
+					<h2>{month}</h2>
 					<div>
 						{all.map((release) => (
 							<ReleaseEstimate release={release} />
@@ -266,6 +329,16 @@ async function ReleaseList() {
 			<p class="muted">Updated {formatDateTime(loaded.fetchedAt)}.</p>
 		</>
 	);
+}
+
+function releaseMonth(release: Release) {
+	return release.median
+		? new Date(release.median).toLocaleDateString("en-US", {
+				month: "short",
+				year: "numeric",
+				timeZone: "UTC",
+			})
+		: "No date yet";
 }
 
 function releaseDate(release: Release) {
@@ -284,10 +357,14 @@ function releaseWindow(release: Release) {
 }
 
 function ReleaseEstimate({ release }: { release: Release }) {
+	const lab = labs.find(({ slug }) => slug === release.lab)?.name ?? "";
 	return (
 		<details>
 			<summary>
-				<span>{release.name}</span>
+				<span>
+					{release.name}{" "}
+					{release.name.includes(lab) ? null : <small>{lab}</small>}
+				</span>
 				<span>
 					{releaseDate(release)}
 					{release.contracts.some(wide) ? (
@@ -469,7 +546,7 @@ export const company = Route.get("/companies/:name", async (c) => {
 			<Page title="Company not found">
 				<main id="content">
 					<h1>Rai does not cover this company.</h1>
-					<home.Anchor>View supported companies</home.Anchor>
+					<valuations.Anchor>View all companies</valuations.Anchor>
 				</main>
 			</Page>
 		);
@@ -1467,8 +1544,9 @@ export const methodologies = Route.get("/methodology", () => (
 			<header>
 				<h1>Methodology</h1>
 				<p>
-					Each method turns market prices into a current value. Rai then
-					averages the methods available for a company.
+					How Rai turns market prices into company valuations. Each method gives
+					a current value, and Rai averages the ones available. Release dates
+					are explained on the <releases.Anchor>releases page</releases.Anchor>.
 				</p>
 			</header>
 			<ul class="list methods">

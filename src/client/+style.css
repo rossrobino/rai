@@ -122,7 +122,7 @@
 	body > header > a,
 	.value,
 	.companies :is(li[aria-hidden], span:not(:first-child), small),
-	:is(.releases, .roadmap) :is(h2, summary span:last-child),
+	:is(.releases, .roadmap) :is(h2, small, summary span:last-child),
 	.toolbar,
 	.history-chart,
 	h2 small,
@@ -274,6 +274,10 @@
 		}
 	}
 
+	.flat {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
 	.list + .list {
 		margin-block-start: calc(var(--size-6) * -1);
 	}
@@ -410,6 +414,14 @@
 	}
 
 	@media (max-width: 30rem) {
+		body > header {
+			column-gap: var(--size-3);
+
+			nav {
+				gap: var(--size-3);
+			}
+		}
+
 		/* The amount traded gives way so prices fit without scrolling. */
 		table:has(a) :is(th, td):last-child {
 			display: none;
