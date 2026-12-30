@@ -1,6 +1,5 @@
 import { Render, Route, type JSX } from "ovr";
 import * as historyScript from "client:script/history";
-import polymarket from "@/assets/polymarket-icon.svg?no-inline";
 import {
 	getArchivedCompany,
 	getCatalog,
@@ -8,7 +7,6 @@ import {
 	getCompanyMethod,
 	graceDays,
 	type ArchivedCompany,
-	type Catalog,
 	type Company,
 	type CompanyMethod,
 	type IpoMethod,
@@ -43,26 +41,15 @@ import {
 	fetchReleaseMarkets,
 	fetchTargets,
 } from "@/server/polymarket";
-import { getMethodProviders, getProvider } from "@/server/providers";
+import { getMethodProviders } from "@/server/providers";
 import {
 	estimateRelease,
 	groupReleases,
 	type Release,
 } from "@/server/releases";
 import { roadmapItems, type RoadmapItem } from "@/server/roadmap";
-import {
-	AssumptionList,
-	AuditTable,
-	BrandMark,
-	Caveat,
-	Distribution,
-	Eyebrow,
-	Layout,
-	Metric,
-} from "@/server/ui";
+import { Facts, Layout } from "@/server/ui";
 
-const ensemble = "current-valuation-ensemble";
-const dashboardTransition = "rai-dashboard";
 const units = {
 	monetaryValues: "millions of USD",
 	probabilities: "decimal values from 0 to 1",
@@ -78,12 +65,8 @@ type Quote = {
 function Navigation() {
 	return (
 		<>
-			<home.Anchor class="brand">
-				<BrandMark />
-				Rai
-			</home.Anchor>
+			<home.Anchor>Rai</home.Anchor>
 			<nav aria-label="Primary navigation">
-				<dashboard.Anchor>Dashboard</dashboard.Anchor>
 				<releases.Anchor>Releases</releases.Anchor>
 				<methodologies.Anchor>Methodology</methodologies.Anchor>
 				<roadmap.Anchor>Roadmap</roadmap.Anchor>
@@ -105,51 +88,21 @@ function plural(count: number, singular: string, multiple = `${singular}s`) {
 	return count === 1 ? singular : multiple;
 }
 
-const roadmapStages: Array<{
-	id: RoadmapItem["stage"];
-	label: string;
-	title: string;
-	description: string;
-}> = [
-	{
-		id: "foundation",
-		label: "01 · Measurement",
-		title: "Improve the evidence before increasing complexity.",
-		description:
-			"These projects test accuracy, preserve historical inputs, and create the basis for empirical method weights.",
-	},
-	{
-		id: "coverage",
-		label: "02 · Coverage",
-		title: "Add markets without weakening the data standard.",
-		description:
-			"Coverage includes more eligible companies, additional venues, and evidence that is genuinely independent of Polymarket.",
-	},
-	{
-		id: "instruments",
-		label: "03 · Instruments",
-		title: "Test whether a model can support a real instrument.",
-		description:
-			"This is long-term feasibility research. It is not a product announcement, offering, or launch schedule.",
-	},
+const roadmapStages: Array<{ id: RoadmapItem["stage"]; title: string }> = [
+	{ id: "foundation", title: "Measurement" },
+	{ id: "coverage", title: "Coverage" },
+	{ id: "instruments", title: "Instruments" },
 ];
 
 const roadmapStatus = {
 	underway: "Underway",
 	candidate: "Candidate",
-	"permission-gated": "Permission-gated",
+	"permission-gated": "Needs permission",
 	concept: "Concept",
 };
 
 function expose(headers: Headers) {
 	headers.set("Access-Control-Allow-Origin", "*");
-}
-
-function board({ companies }: Catalog) {
-	return companies.map((config) => ({
-		config,
-		load: resolveBoard(config, false),
-	}));
 }
 
 export const home = Route.get("/", async () => {
@@ -159,214 +112,90 @@ export const home = Route.get("/", async () => {
 			title="Private-company valuations from market data"
 			description="Current private-company valuation estimates derived from public prediction-market probabilities."
 		>
-			<HomePage catalog={catalog} />
+			<main id="content">
+				<header>
+					<h1>Private companies</h1>
+					<p>
+						What they may be worth today, estimated from prediction-market
+						prices.
+					</p>
+				</header>
+				<CompanyList companies={catalog.companies} />
+				<footer>
+					<p>
+						1D compares each estimate with the last snapshot from an earlier
+						day. Companies come and go as their markets open and close.
+					</p>
+					{catalog.archived.length > 0 ? (
+						<p>
+							No longer estimated:{" "}
+							{catalog.archived.map((config, i) => (
+								<>
+									{i > 0 ? ", " : ""}
+									<company.Anchor params={{ name: config.slug }}>
+										{config.name}
+									</company.Anchor>{" "}
+									({config.reason.toLocaleLowerCase("en-US")})
+								</>
+							))}
+							.
+						</p>
+					) : null}
+				</footer>
+			</main>
 		</Page>
 	);
 });
 
-function HomePage({ catalog }: { catalog: Catalog }) {
-	const { companies } = catalog;
-	return (
-		<main id="content">
-			<section class="hero shell">
-				<div class="hero-copy">
-					<Eyebrow>
-						Rai · private-market research · {companies.length}{" "}
-						{plural(companies.length, "company", "companies")}
-					</Eyebrow>
-					<h1>
-						The crowd’s view, <em>priced into a valuation.</em>
-					</h1>
-					<p class="lede">
-						We convert public prediction-market probabilities into transparent,
-						probability-weighted estimates.
-					</p>
-					<div class="hero-actions">
-						<dashboard.Anchor
-							class="button"
-							style={`view-transition-name:${dashboardTransition}`}
-						>
-							Open the dashboard
-						</dashboard.Anchor>
-						<home.Anchor class="text-link" hash="method">
-							See the method <span aria-hidden="true">↓</span>
-						</home.Anchor>
-					</div>
-				</div>
-				<LargestCompanyMarketCard board={board(catalog)} />
-			</section>
+/** The company list used to be a separate page. */
+export const dashboard = Route.get("/dashboard", (c) => c.redirect("/", 301));
 
-			<section class="tape" aria-label="Model highlights">
-				<div class="shell tape-inner">
-					<span>LIVE SOURCES</span>
-					<b>POLYMARKET</b>
-					<span>·</span>
-					<b>
-						{companies.length}{" "}
-						{plural(companies.length, "COMPANY", "COMPANIES")}
-					</b>
-					<span>·</span>
-					<b>PUBLIC MARKET LINKS</b>
-				</div>
-			</section>
-
-			<section class="shell section split" id="method">
-				<div class="prose">
-					<Eyebrow>Method overview</Eyebrow>
-					<h2>From market probabilities to a valuation distribution</h2>
-					<p>
-						Each source contract provides a selected probability. The
-						calculation normalizes mutually exclusive outcomes, assigns
-						representative values, and, when required, adjusts future values to
-						the calculation date.
-					</p>
-					<methodologies.Anchor class="text-link">
-						Browse methodologies <span aria-hidden="true">→</span>
-					</methodologies.Anchor>
-				</div>
-				<nav class="method-index" aria-label="Valuation methodologies">
-					{methods.map((method, i) => (
-						<methodology.Anchor params={{ method: method.name }}>
-							<span>{String(i + 1).padStart(2, "0")}</span>
-							<div>
-								<strong>{method.content.frontmatter.title}</strong>
-								<small>{method.content.frontmatter.description}</small>
-							</div>
-							<b aria-hidden="true">↗</b>
-						</methodology.Anchor>
-					))}
-				</nav>
-			</section>
-		</main>
+async function CompanyList({ companies }: { companies: Company[] }) {
+	const rows = await Promise.all(
+		companies.map(async (config) => {
+			const [{ value: board }, previous] = await Promise.all([
+				resolveBoard(config),
+				getPreviousValuation(config.id).catch(() => undefined),
+			]);
+			return {
+				config,
+				value: board?.estimate.value ?? config.last?.value,
+				change: board ? dailyChange(board.estimate.value, previous) : null,
+				note: board
+					? board.failed > 0
+						? "partial estimate"
+						: ipoOnly(config)
+							? "IPO odds only"
+							: null
+					: config.last
+						? `as of ${formatDate(config.last.observedAt)}`
+						: "unavailable",
+			};
+		}),
 	);
-}
-
-async function LargestCompanyMarketCard(props: {
-	board: ReturnType<typeof board>;
-}) {
-	const loaded = await Promise.all(
-		props.board.map(async (entry) => ({
-			...entry,
-			result: await entry.load,
-		})),
-	);
-	const preview = loaded.sort(
-		(a, b) =>
-			(b.result.value?.estimate.value ?? 0) -
-			(a.result.value?.estimate.value ?? 0),
-	)[0];
-	if (!preview) return null;
+	rows.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
 
 	return (
-		<div class="home-hero-card">
-			<CompanyMarketCard
-				config={preview.config}
-				load={preview.load}
-				daily
-				transition={false}
-			/>
-		</div>
-	);
-}
-
-export const dashboard = Route.get("/dashboard", async () => {
-	const catalog = await getCatalog();
-	return (
-		<Page
-			title="Valuation dashboard"
-			description="Polymarket-based company valuation signals, source status, and method coverage."
-		>
-			<DashboardPage catalog={catalog} />
-		</Page>
-	);
-});
-
-function DashboardPage({ catalog }: { catalog: Catalog }) {
-	const { companies, archived } = catalog;
-	const assignments = companies.flatMap((config) => config.methods);
-	const live = companies.filter((config) => config.methods.length > 0).length;
-	const sources = new Set(assignments.map((method) => method.data.provider))
-		.size;
-	const markets = board(catalog);
-
-	return (
-		<main id="content">
-			<section class="shell dashboard-hero">
-				<div class="prose">
-					<Eyebrow>Valuation dashboard</Eyebrow>
-					<h1>Company estimates</h1>
-					<p>
-						Estimates of what private companies may be worth today, derived from
-						public prediction-market prices.
-					</p>
-				</div>
-				<dl class="dashboard-stats">
-					<div>
-						<dt>
-							{plural(companies.length, "Company covered", "Companies covered")}
-						</dt>
-						<dd>{companies.length}</dd>
-					</div>
-					<div>
-						<dt>
-							{plural(
-								assignments.length,
-								"Market-based estimate",
-								"Market-based estimates",
-							)}
-						</dt>
-						<dd>{assignments.length}</dd>
-					</div>
-					<div>
-						<dt>{plural(live, "Live company", "Live companies")}</dt>
-						<dd>{live}</dd>
-					</div>
-					<div>
-						<dt>{plural(sources, "Data source", "Data sources")}</dt>
-						<dd>{sources}</dd>
-					</div>
-				</dl>
-			</section>
-
-			<section class="shell dashboard-board">
-				<div class="section-heading">
-					<div>
-						<Eyebrow>Company coverage</Eyebrow>
-						<h2>Current valuations</h2>
-					</div>
-					<p>
-						Each card starts with Rai’s estimate of what the company may be
-						worth today. When several methods apply, the range shows where their
-						estimates differ—not a confidence interval. The 1D figure compares
-						the current estimate with the latest snapshot from an earlier US
-						Eastern calendar day. Companies are added and removed as their
-						markets open and close.
-					</p>
-				</div>
-				<div
-					class="market-board"
-					style={`view-transition-name:${dashboardTransition}`}
-				>
-					{markets.map(({ config, load }) => (
-						<CompanyMarketCard config={config} load={load} daily />
-					))}
-				</div>
-				{archived.length > 0 ? (
-					<p class="archived-companies">
-						No longer estimated:{" "}
-						{archived.map((config, i) => (
-							<>
-								{i > 0 ? ", " : ""}
-								<company.Anchor params={{ name: config.slug }}>
-									{config.name}
-								</company.Anchor>{" "}
-								({config.reason.toLocaleLowerCase("en-US")})
-							</>
-						))}
-					</p>
-				) : null}
-			</section>
-		</main>
+		<ul class="list companies">
+			<li aria-hidden="true">
+				<span>Company</span>
+				<span>Sector</span>
+				<span>1D</span>
+				<span>Value</span>
+			</li>
+			{rows.map(({ config, value, change, note }) => (
+				<li>
+					<company.Anchor params={{ name: config.slug }}>
+						<span>
+							{config.name} {note ? <small>{note}</small> : null}
+						</span>
+						<span>{config.sector}</span>
+						<span>{change ?? "—"}</span>
+						<span>{value == null ? "—" : formatMoney(value, true)}</span>
+					</company.Anchor>
+				</li>
+			))}
+		</ul>
 	);
 }
 
@@ -375,53 +204,35 @@ export const releases = Route.get("/releases", () => (
 		title="AI model release dates"
 		description="Expected release dates for the next AI models from Anthropic, OpenAI, Google, SpaceXAI, Meta, and other labs, derived from prediction-market prices."
 	>
-		<ReleasesPage />
+		<main id="content">
+			<header>
+				<h1>AI model releases</h1>
+				<p>
+					When the next models may ship, estimated from prediction-market
+					prices. Open a model for its odds.
+				</p>
+			</header>
+			<ReleaseList />
+			<footer>
+				<p>
+					Each market prices the chance that a model is public by a deadline.
+					The date shown is where those chances cross 50%, assuming a steady
+					rise between deadlines. The likely window runs from 25% to 75%. When
+					the last deadline is still below 50%, Rai shows “After” that deadline
+					instead of guessing.
+				</p>
+				<p>
+					A “+” means that version or any higher one counts. The linked
+					Polymarket rules define a release. Many of these markets are small, so
+					a single trade can move a date.
+				</p>
+				<p>* Wide bid–ask spread, so the date is less reliable.</p>
+			</footer>
+		</main>
 	</Page>
 ));
 
-function ReleasesPage() {
-	return (
-		<main id="content">
-			<section class="shell dashboard-hero">
-				<div class="prose">
-					<Eyebrow>AI model releases</Eyebrow>
-					<h1>When the next models ship</h1>
-					<p>
-						Expected release dates for the major AI labs, derived from
-						Polymarket contracts on whether each model is public by a deadline.
-					</p>
-				</div>
-			</section>
-			<ReleaseBoard />
-			<section class="shell section split" id="release-method">
-				<div class="prose">
-					<Eyebrow>How dates are derived</Eyebrow>
-					<h2>From deadlines to a date</h2>
-				</div>
-				<div class="prose">
-					<p>
-						Each contract prices the chance that a model is public by a
-						deadline. Rai fits those chances so a later deadline is never less
-						likely than an earlier one, then draws a straight line between
-						deadlines, starting from zero today.
-					</p>
-					<p>
-						The expected date is where that line crosses 50%. The likely window
-						runs from 25% to 75%. When the last deadline is still below 50%, Rai
-						shows “After” that deadline instead of guessing beyond the market.
-					</p>
-					<p>
-						A “+” means any model in that line with that version or higher
-						counts. The linked Polymarket rules define what counts as a release.
-						Many of these markets are small, so a single trade can move a date.
-					</p>
-				</div>
-			</section>
-		</main>
-	);
-}
-
-async function ReleaseBoard() {
+async function ReleaseList() {
 	let loaded;
 	try {
 		loaded = await fetchReleaseMarkets();
@@ -434,59 +245,22 @@ async function ReleaseBoard() {
 			.filter((release): release is Release => release != null),
 	);
 	if (!loaded || groups.length === 0) {
-		return (
-			<section class="shell dashboard-board">
-				<h2>Release markets are temporarily unavailable</h2>
-				<p>Polymarket did not return any open model release markets.</p>
-			</section>
-		);
+		return <p>Release markets are temporarily unavailable.</p>;
 	}
 
 	return (
 		<>
-			<section class="shell dashboard-board">
-				<div class="section-heading">
-					<div>
-						<Eyebrow>Next by lab</Eyebrow>
-						<h2>Earliest expected release</h2>
-					</div>
-					<p>
-						The model from each lab that the market expects first. Updated{" "}
-						{formatDateTime(loaded.fetchedAt)}.
-					</p>
-				</div>
-				<div class="market-board">
-					{groups.map(({ slug, name, next, releases: all }) => (
-						<releases.Anchor class="valuation-card release-card" hash={slug}>
-							<div class="valuation-card-top">
-								<span>{name}</span>
-								<span>
-									{all.length} {plural(all.length, "model")}
-								</span>
-							</div>
-							<p>{next.name}</p>
-							<strong>{releaseDate(next)}</strong>
-							<small>{releaseWindow(next)}</small>
-							{next.contracts.some(wide) ? (
-								<small class="warning">
-									Wide bid–ask spread, less reliable
-								</small>
-							) : null}
-						</releases.Anchor>
-					))}
-				</div>
-			</section>
-
 			{groups.map(({ slug, name, releases: all }) => (
-				<section class="shell release-lab" id={slug}>
+				<section class="list releases" id={slug}>
 					<h2>{name}</h2>
-					<div class="release-list">
+					<div>
 						{all.map((release) => (
 							<ReleaseEstimate release={release} />
 						))}
 					</div>
 				</section>
 			))}
+			<p class="muted">Updated {formatDateTime(loaded.fetchedAt)}.</p>
 		</>
 	);
 }
@@ -508,44 +282,32 @@ function releaseWindow(release: Release) {
 
 function ReleaseEstimate({ release }: { release: Release }) {
 	return (
-		<article>
-			<header>
-				<h3>{release.name}</h3>
-				{release.contracts.some(wide) ? (
-					<Caveat label="Wide bid–ask spread" warning>
-						<p>
-							At least one deadline has a bid–ask spread above Rai’s 10
-							percentage-point warning threshold, so this date is less reliable.
-						</p>
-					</Caveat>
-				) : null}
-			</header>
-			<div>
-				<strong>{releaseDate(release)}</strong>
-				<small>{releaseWindow(release)}</small>
-			</div>
-			<div class="distribution">
-				{release.contracts.map((contract) => (
-					<div class="distribution-row">
-						<div class="distribution-label">
-							<strong>By {formatDate(contract.deadline)}</strong>
-							<span>{formatProbability(contract.probability)}</span>
-						</div>
-						<div class="track" aria-hidden="true">
-							<span
-								style={`inline-size:${Math.max(contract.probability * 100, 0.35)}%`}
-							/>
-						</div>
-					</div>
-				))}
-			</div>
-			<footer>
+		<details>
+			<summary>
+				<span>{release.name}</span>
+				<span>
+					{releaseDate(release)}
+					{release.contracts.some(wide) ? (
+						<span title="Wide bid–ask spread">*</span>
+					) : null}
+				</span>
+			</summary>
+			<Facts
+				rows={[
+					...release.contracts.map((contract): [string, string] => [
+						`By ${formatDate(contract.deadline)}`,
+						formatProbability(contract.probability),
+					]),
+				]}
+			/>
+			<p class="muted">
+				{releaseWindow(release)} · {compactDollars.format(release.volume)}{" "}
+				traded ·{" "}
 				<a href={release.url} target="_blank" rel="noreferrer">
 					Polymarket
 				</a>
-				<span>{compactDollars.format(release.volume)} traded</span>
-			</footer>
-		</article>
+			</p>
+		</details>
 	);
 }
 
@@ -585,16 +347,6 @@ function methodLabel({ kind }: LoadedMethod) {
 	return kind === "threshold" ? "Valuation targets" : "IPO ladder";
 }
 
-function methodSummary(method: CompanyMethod) {
-	const provider = getProvider(method.data.provider)?.name;
-	const dates = method.data.events
-		.map(({ deadline }) => formatDate(deadline))
-		.join(" and ");
-	return method.method === "prediction-market-ipo"
-		? `${provider} · first-day market value of an IPO by ${dates}`
-		: `${provider} · open rise and fall targets through ${dates}`;
-}
-
 function methodWeights(loaded: LoadedMethod[]) {
 	const families = new Map<string, { weight: number; methods: number }>();
 	for (const value of loaded) {
@@ -624,11 +376,6 @@ function methodWeights(loaded: LoadedMethod[]) {
 					: 0,
 		};
 	});
-}
-
-function formatDifference(value: number, total: number) {
-	const difference = total === 0 ? 0 : value / total - 1;
-	return `${difference > 0 ? "+" : ""}${formatProbability(difference)}`;
 }
 
 function wide(quote: Pick<Quote, "bid" | "ask">) {
@@ -694,15 +441,13 @@ function ArchivedCompanyPage({ config }: { config: ArchivedCompany }) {
 			head={Render.html(historyScript.tags)}
 		>
 			<main id="content">
-				<section class="company-hero shell">
-					<div>
-						<Eyebrow>
-							{config.sector} · {config.reason}
-						</Eyebrow>
-						<h1>{config.name}</h1>
-						<p>{config.description}</p>
-					</div>
-				</section>
+				<header>
+					<h1>{config.name}</h1>
+					<p>
+						{config.sector} · {config.reason}
+					</p>
+				</header>
+				<p>{config.description}</p>
 				<CompanyValuationHistory config={config} />
 			</main>
 		</Page>
@@ -719,12 +464,9 @@ export const company = Route.get("/companies/:name", async (c) => {
 		c.res.status = 404;
 		return (
 			<Page title="Company not found">
-				<main id="content" class="shell empty-state">
-					<Eyebrow>404 · Companies</Eyebrow>
+				<main id="content">
 					<h1>Rai does not cover this company.</h1>
-					<dashboard.Anchor class="button">
-						View supported companies
-					</dashboard.Anchor>
+					<home.Anchor>View supported companies</home.Anchor>
 				</main>
 			</Page>
 		);
@@ -735,10 +477,9 @@ export const company = Route.get("/companies/:name", async (c) => {
 		c.res.status = 404;
 		return (
 			<Page title="View not found">
-				<main id="content" class="shell empty-state">
-					<Eyebrow>404 · {config.name}</Eyebrow>
+				<main id="content">
 					<h1>This company view does not exist.</h1>
-					<company.Anchor class="button" params={{ name: config.slug }}>
+					<company.Anchor params={{ name: config.slug }}>
 						View company methods
 					</company.Anchor>
 				</main>
@@ -753,10 +494,9 @@ export const company = Route.get("/companies/:name", async (c) => {
 			c.res.status = 404;
 			return (
 				<Page title="Method not found">
-					<main id="content" class="shell empty-state">
-						<Eyebrow>404 · {config.name}</Eyebrow>
+					<main id="content">
 						<h1>This method is not assigned to the company.</h1>
-						<company.Anchor class="button" params={{ name: config.slug }}>
+						<company.Anchor params={{ name: config.slug }}>
 							View company methods
 						</company.Anchor>
 					</main>
@@ -774,14 +514,13 @@ export const company = Route.get("/companies/:name", async (c) => {
 			head={Render.html(historyScript.tags)}
 		>
 			<main id="content">
-				<section class="company-hero shell">
-					<div>
-						<Eyebrow>{config.sector}</Eyebrow>
-						<h1>{config.name}</h1>
-						<p>{config.description}</p>
-					</div>
+				<header>
+					<h1>{config.name}</h1>
+					<p>{config.sector}</p>
+				</header>
+				<section>
+					<CompanyValuation config={config} load={load} />
 				</section>
-				<CompanyValuationSummary config={config} load={load} />
 				<CompanyValuationHistory config={config} />
 				<CompanyMethods config={config} load={load} />
 			</main>
@@ -859,10 +598,7 @@ export const apiCompany = Route.get("/api/companies/:name", async (c) => {
 	}
 
 	try {
-		const { estimate, failed, fetchedAt, loaded } = await loadBoard(
-			config,
-			false,
-		);
+		const { estimate, failed, fetchedAt, loaded } = await loadBoard(config);
 		return c.json({
 			company: {
 				id: config.id,
@@ -964,11 +700,11 @@ export const apiCalculation = Route.get(
 	},
 );
 
-async function loadBoard(config: Company, participants = true) {
+async function loadBoard(config: Company) {
 	const results = await Promise.all(
 		config.methods.map(async (method) => {
 			try {
-				return await loadMethod(config, method, participants);
+				return await loadMethod(config, method, false);
 			} catch {
 				return null;
 			}
@@ -1009,7 +745,7 @@ async function collectValuations() {
 				.slice(i, i + 4)
 				.map(async (config): Promise<ValuationObservation | null> => {
 					try {
-						const result = await loadBoard(config, false);
+						const result = await loadBoard(config);
 						return {
 							companyId: config.id,
 							companySlug: config.slug,
@@ -1105,18 +841,12 @@ export const snapshotValuations = Route.get(
 	},
 );
 
-async function resolveBoard(config: Company, participants = true) {
+async function resolveBoard(config: Company) {
 	try {
-		return { value: await loadBoard(config, participants), error: null };
+		return { value: await loadBoard(config), error: null };
 	} catch (error) {
 		return { value: null, error };
 	}
-}
-
-function sourceMode(config: Company) {
-	return config.methods.length > 0
-		? { label: "Market live", class: "live" }
-		: { label: "Last estimate", class: "dated" };
 }
 
 /** Whether only IPO odds, and no current-value market, support the estimate. */
@@ -1127,285 +857,96 @@ function ipoOnly(config: Company) {
 	);
 }
 
-function companyTransition(config: Company) {
-	return `rai-company-${config.slug}`;
+function dailyChange(
+	current: number,
+	previous: Awaited<ReturnType<typeof getPreviousValuation>>,
+) {
+	return previous && previous.value > 0
+		? formatPercentChange(current / previous.value - 1)
+		: null;
 }
 
-function valuationTransition(config: Company) {
-	return `${companyTransition(config)}-valuation`;
-}
-
-function CompanyMarketCard({
-	config,
-	load,
-	daily = false,
-	transition = true,
-}: {
+async function CompanyValuation(props: {
 	config: Company;
 	load: ReturnType<typeof resolveBoard>;
-	daily?: boolean;
-	transition?: boolean;
 }) {
-	const mode = sourceMode(config);
-
-	return (
-		<company.Anchor
-			class="valuation-card market-card"
-			params={{ name: config.slug }}
-			style={
-				transition
-					? `view-transition-name:${companyTransition(config)}`
-					: undefined
-			}
-		>
-			<div class="valuation-card-top">
-				<span class={`status ${mode.class}`}>
-					<i aria-hidden="true" /> {mode.label}
-				</span>
-				<span>{config.code}</span>
-			</div>
-			<CompanyMarketValue
-				config={config}
-				load={load}
-				daily={daily}
-				transition={transition}
-			/>
-		</company.Anchor>
-	);
-}
-
-async function CompanyMarketValue({
-	config,
-	load,
-	daily = false,
-	transition = true,
-}: {
-	config: Company;
-	load: ReturnType<typeof resolveBoard>;
-	daily?: boolean;
-	transition?: boolean;
-}) {
-	const previous = daily
-		? getPreviousValuation(config.id).catch(() => undefined)
-		: undefined;
-	const result = await load;
-	if (!result.value && config.last) {
-		return (
-			<div class="market-card-value">
+	const { name, last } = props.config;
+	const [{ value: board }, previous] = await Promise.all([
+		props.load,
+		getPreviousValuation(props.config.id).catch(() => undefined),
+	]);
+	if (!board) {
+		return last ? (
+			<>
+				<p class="value">{formatMoney(last.value, true)}</p>
 				<p>
-					<span>Last estimated valuation</span>
-					<small>Not current</small>
+					From {formatDateTime(last.observedAt)}. No usable market is available
+					right now. If none returns within {graceDays} days of that estimate,
+					Rai will stop estimating {name}.
 				</p>
-				<div class="valuation-card-estimate">
-					<strong>{formatMoney(config.last.value, true)}</strong>
-				</div>
-				<div class="market-card-meta">
-					<small>From {formatDateTime(config.last.observedAt)}</small>
-					<b aria-hidden="true">↗</b>
-				</div>
-			</div>
-		);
-	}
-	if (!result.value) {
-		return (
-			<div class="market-card-value unavailable">
-				<p>Valuation signals</p>
-				<strong>—</strong>
-				<span>Market sources are temporarily unavailable.</span>
-				<small>Open {config.name} to inspect its configured methods.</small>
-			</div>
+			</>
+		) : (
+			<p>The current valuation is temporarily unavailable.</p>
 		);
 	}
 
-	const { estimate, failed, fetchedAt, loaded } = result.value;
+	const { estimate, failed, fetchedAt } = board;
+	const change = dailyChange(estimate.value, previous);
 	return (
-		<div class="market-card-value">
-			<p>
-				<span>Estimated current valuation</span>
-				<small>
-					{failed > 0
-						? "Partial estimate"
-						: ipoOnly(config)
-							? "IPO odds only · lower confidence"
-							: loaded.length === 1
-								? "One estimate"
-								: `${loaded.length} estimates combined`}
-				</small>
+		<>
+			<p class="value">
+				{formatMoney(estimate.value, true)}{" "}
+				{change ? <small>{change} 1D</small> : null}
 			</p>
-			<div class="valuation-card-estimate">
-				<strong
-					style={
-						transition
-							? `view-transition-name:${valuationTransition(config)}`
-							: undefined
-					}
-				>
-					{formatMoney(estimate.value, true)}
-				</strong>
-				{previous ? (
-					<DailyChange current={estimate.value} previous={previous} />
-				) : null}
-				{estimate.methods > 1 ? (
-					<div>
-						<span>Estimate range</span>
-						<b>
-							{formatMoney(estimate.low, true)}–
-							{formatMoney(estimate.high, true)}
-						</b>
-					</div>
-				) : null}
-			</div>
-			<div class="market-card-meta">
-				<small>
-					{fetchedAt
-						? `Updated ${formatDateTime(fetchedAt)}`
-						: "Update time unavailable"}
-					{failed > 0
-						? ` · ${failed} ${failed === 1 ? "estimate" : "estimates"} unavailable`
-						: ""}
-				</small>
-				<b aria-hidden="true">↗</b>
-			</div>
-		</div>
-	);
-}
-
-async function DailyChange(props: {
-	current: number;
-	previous: ReturnType<typeof getPreviousValuation>;
-}) {
-	const previous = await props.previous;
-	if (!previous || previous.value <= 0) {
-		return (
-			<small class="daily-change neutral" aria-label="Daily change unavailable">
-				<span>—</span>
-				<b>1D</b>
-			</small>
-		);
-	}
-
-	const change = props.current / previous.value - 1;
-	const state =
-		change >= 0.00005
-			? "positive"
-			: change <= -0.00005
-				? "negative"
-				: "neutral";
-	const label = `${formatPercentChange(change)} versus the previous Eastern Time day, based on the ${formatDateTime(previous.observedAt)} observation`;
-
-	return (
-		<small class={`daily-change ${state}`} aria-label={label} title={label}>
-			<i aria-hidden="true">
-				{state === "positive" ? "↑" : state === "negative" ? "↓" : "—"}
-			</i>
-			<span>{formatPercentChange(change)}</span>
-			<b>1D</b>
-		</small>
-	);
-}
-
-function CompanyValuationSummary(props: {
-	config: Company;
-	load: ReturnType<typeof resolveBoard>;
-}) {
-	return (
-		<section
-			class="shell company-valuation"
-			aria-label={`${props.config.name} current valuation`}
-			style={`view-transition-name:${companyTransition(props.config)}`}
-		>
-			<CompanyValuationValue {...props} />
-		</section>
+			<p>
+				{ipoOnly(props.config)
+					? `A lower-confidence estimate based only on what ${name} may be worth after an IPO. Companies tend to go public when they are doing well, so it probably reads high.`
+					: estimate.methods === 1
+						? `What ${name} may be worth today, estimated from prediction-market prices.`
+						: `What ${name} may be worth today, combining ${estimate.methods} estimates from prediction-market prices. They range from ${formatMoney(estimate.low, true)} to ${formatMoney(estimate.high, true)}.`}
+				{failed > 0
+					? ` ${failed} other ${plural(failed, "method is", "methods are")} unavailable right now.`
+					: ""}
+			</p>
+			{fetchedAt ? (
+				<p class="muted">Updated {formatDateTime(fetchedAt)}.</p>
+			) : null}
+		</>
 	);
 }
 
 async function CompanyValuationHistory(props: {
 	config: Pick<Company, "id" | "slug" | "name">;
 }) {
-	let history;
-	try {
-		history = await getValuationHistory(props.config.id);
-	} catch {
+	const history = await getValuationHistory(props.config.id).catch(() => null);
+	const first = history?.[0];
+	const latest = history?.at(-1);
+	if (!history || !first || !latest) {
 		return (
-			<section class="shell valuation-history history-empty">
-				<Eyebrow>Valuation history</Eyebrow>
-				<h2>Historical observations are temporarily unavailable</h2>
+			<section>
+				<h2>History</h2>
 				<p>
-					The current valuation and its source calculations remain available.
+					{history
+						? "Daily tracking starts with the next snapshot."
+						: "Past estimates are temporarily unavailable."}
 				</p>
 			</section>
 		);
 	}
 
-	if (history.length === 0) {
-		return (
-			<section class="shell valuation-history history-empty">
-				<Eyebrow>Valuation history</Eyebrow>
-				<h2>Daily tracking starts with the next snapshot</h2>
-				<p>
-					The scheduled observation records the Rai estimate and each available
-					method input once per day.
-				</p>
-			</section>
-		);
-	}
-
-	const first = history[0];
-	const latest = history.at(-1);
-	if (!first || !latest) return null;
 	const volatility = realizedVolatility(sinceRevision(history));
 	const revision = history.find((point, i) => point.revised && i > 0);
+	const chart = `valuation-history-chart-${props.config.slug}`;
 
 	return (
-		<section
-			class="shell valuation-history"
-			aria-labelledby="valuation-history-title"
-		>
-			<header class="section-heading">
-				<div>
-					<Eyebrow>Valuation history</Eyebrow>
-					<h2 id="valuation-history-title">
-						Valuation and relative performance over time
-					</h2>
-				</div>
-				<p>
-					Switch between dollar estimates and performance normalized against
-					Rai’s peer index and QQQ.
-				</p>
-			</header>
-			<dl class="history-stats">
-				<div>
-					<dt>Observations</dt>
-					<dd>{history.length}</dd>
-				</div>
-				<div>
-					<dt>First recorded</dt>
-					<dd>{formatDateTime(first.observedAt)}</dd>
-				</div>
-				<div>
-					<dt>Latest recorded</dt>
-					<dd>{formatDateTime(latest.observedAt)}</dd>
-				</div>
-				<div>
-					<dt>Realized volatility</dt>
-					<dd>{volatility ? formatProbability(volatility.value) : "—"}</dd>
-					<small>
-						{volatility
-							? `${volatility.days}D window · annualized`
-							: "Needs 8 daily observations"}
-					</small>
-				</div>
-			</dl>
+		<section>
+			<h2>History</h2>
 			<div class="history-chart-panel">
-				<div class="history-chart-toolbar">
-					<div
-						class="history-chart-toggle history-chart-view"
-						role="group"
-						aria-label="Chart view"
-					>
+				<div class="toolbar">
+					<div role="group" aria-label="Chart view">
 						<button
 							type="button"
-							aria-controls={`valuation-history-chart-${props.config.slug}`}
+							aria-controls={chart}
 							aria-pressed="true"
 							data-history-view="valuation"
 						>
@@ -1413,21 +954,17 @@ async function CompanyValuationHistory(props: {
 						</button>
 						<button
 							type="button"
-							aria-controls={`valuation-history-chart-${props.config.slug}`}
+							aria-controls={chart}
 							aria-pressed="false"
 							data-history-view="performance"
 						>
 							Performance
 						</button>
 					</div>
-					<div
-						class="history-chart-toggle history-chart-range"
-						role="group"
-						aria-label="Chart timeframe"
-					>
+					<div role="group" aria-label="Chart timeframe">
 						<button
 							type="button"
-							aria-controls={`valuation-history-chart-${props.config.slug}`}
+							aria-controls={chart}
 							aria-pressed="false"
 							data-history-range="week"
 						>
@@ -1435,7 +972,7 @@ async function CompanyValuationHistory(props: {
 						</button>
 						<button
 							type="button"
-							aria-controls={`valuation-history-chart-${props.config.slug}`}
+							aria-controls={chart}
 							aria-pressed="true"
 							data-history-range="max"
 						>
@@ -1445,76 +982,44 @@ async function CompanyValuationHistory(props: {
 				</div>
 				<div
 					class="history-chart"
-					id={`valuation-history-chart-${props.config.slug}`}
+					id={chart}
 					data-valuation-history
 					data-history-company={props.config.name}
 					role="img"
 					aria-label={`${props.config.name} valuation history across ${history.length} daily ${plural(history.length, "observation")}, with valuation and normalized Rai Index and QQQ performance views, from ${formatDateTime(first.observedAt)} through ${formatDateTime(latest.observedAt)}.`}
 				>
-					<p>Loading interactive valuation chart…</p>
+					<p>Loading chart…</p>
 				</div>
 				{Render.html(
 					`<script type="application/json">${JSON.stringify(history).replaceAll("<", "\\u003c")}</script>`,
 				)}
 			</div>
-			{history.length === 1 ? (
-				<p class="history-note">
-					The first point establishes a baseline. A trend line will form as
-					daily observations accumulate.
-				</p>
-			) : null}
-			{revision ? (
-				<p class="history-note">
-					Rai changed its methods on {formatDate(revision.observedAt)}. Values
-					before and after that date are not directly comparable, so the
-					performance view, Rai Index, daily change, and volatility leave out
-					the jump between them.
-				</p>
-			) : null}
-			<details class="history-method">
-				<summary>How history calculations work</summary>
-				<p>
-					The performance view sets each available series to 100 at its first
-					observation in the selected timeframe. The Rai Index compounds the
-					equal-weighted daily returns of every other company available in
-					consecutive snapshots; it excludes the company being viewed.
-				</p>
-				<p>
-					QQQ is the Invesco QQQ ETF used as a public-market technology
-					benchmark. Rai stores the raw daily close from{" "}
-					<a
-						href="https://www.alphavantage.co/documentation/#daily"
-						target="_blank"
-						rel="noreferrer"
-					>
-						Alpha Vantage
-					</a>
-					; non-trading days carry the latest prior close. This is a
-					price-return comparison, not a dividend-adjusted total return.
-				</p>
-				<p>
-					Rai calculates the annualized sample standard deviation of daily
-					logarithmic changes over the latest 30 days. It waits for at least
-					seven daily changes. This describes movement in Rai’s model estimate,
-					not the risk of a traded security.
-				</p>
-			</details>
-			<details class="history-table">
-				<summary>View recorded values</summary>
+			<p class="muted">
+				{history.length} daily {plural(history.length, "observation")} since{" "}
+				{formatDate(first.observedAt)}.{" "}
+				{volatility
+					? `Annualized volatility is ${formatProbability(volatility.value)} over ${volatility.days} days.`
+					: "Volatility needs 8 daily observations."}
+				{revision
+					? ` Rai changed its methods on ${formatDate(revision.observedAt)}, so values before and after are not directly comparable. The performance view, Rai Index, daily change, and volatility leave out that jump.`
+					: ""}
+			</p>
+			<details>
+				<summary>Recorded values</summary>
 				<div class="table-wrap">
 					<table>
 						<thead>
 							<tr>
 								<th>Observed</th>
-								<th>Rai estimate</th>
-								<th>Method range</th>
+								<th>Estimate</th>
+								<th>Range</th>
 								<th>Methods</th>
 							</tr>
 						</thead>
 						<tbody>
 							{history.toReversed().map((point) => (
 								<tr>
-									<th>{formatDateTime(point.observedAt)}</th>
+									<td>{formatDateTime(point.observedAt)}</td>
 									<td>{formatMoney(point.value, true)}</td>
 									<td>
 										{formatMoney(point.low, true)}–
@@ -1527,161 +1032,36 @@ async function CompanyValuationHistory(props: {
 					</table>
 				</div>
 			</details>
-		</section>
-	);
-}
-
-async function CompanyValuationValue(props: {
-	config: Company;
-	load: ReturnType<typeof resolveBoard>;
-}) {
-	const previous = getPreviousValuation(props.config.id).catch(() => undefined);
-	const result = await props.load;
-	const { last } = props.config;
-	if (!result.value && last) {
-		return (
-			<div>
-				<Eyebrow>Last estimated valuation</Eyebrow>
-				<div class="company-valuation-estimate">
-					<strong>{formatMoney(last.value, true)}</strong>
-				</div>
-				<p>
-					From {formatDateTime(last.observedAt)}. No usable market is available
-					right now. If none returns within {graceDays} days of that estimate,
-					Rai will stop estimating {props.config.name}.
-				</p>
-			</div>
-		);
-	}
-	if (!result.value) {
-		return (
-			<p class="company-valuation-unavailable">
-				The current valuation is temporarily unavailable. The configured methods
-				remain available for inspection.
-			</p>
-		);
-	}
-
-	const { estimate, failed, fetchedAt, loaded } = result.value;
-	const rows = methodWeights(loaded);
-	const maximum = Math.max(
-		estimate.value,
-		...rows.map(({ value }) => valuationValue(value)),
-	);
-
-	return (
-		<>
-			<div>
-				<Eyebrow>Estimated current valuation</Eyebrow>
-				<div class="company-valuation-estimate">
-					<strong
-						style={`view-transition-name:${valuationTransition(props.config)}`}
-					>
-						{formatMoney(estimate.value, true)}
-					</strong>
-					<DailyChange current={estimate.value} previous={previous} />
-				</div>
-				<p>
-					{ipoOnly(props.config)
-						? `A lower-confidence estimate based only on what ${props.config.name} may be worth after an IPO. Companies tend to go public when they are doing well, so it probably reads high.`
-						: estimate.methods === 1
-							? `A market-derived estimate of what ${props.config.name} may be worth today. The full calculation and assumptions are shown below.`
-							: `Rai combines ${estimate.methods} market-derived estimates into this current valuation.`}
-				</p>
-			</div>
-			<dl>
-				<div>
-					<dt class="data-with-caveat">
-						Estimate range
-						{estimate.methods > 1 ? (
-							<Caveat label="About the estimate range">
-								<p>
-									This is the lowest-to-highest method result, not a confidence
-									interval.
-								</p>
-							</Caveat>
-						) : null}
-					</dt>
-					<dd>
-						{formatMoney(estimate.low, true)}–{formatMoney(estimate.high, true)}
-					</dd>
-				</div>
-				<div>
-					<dt>Estimates used</dt>
-					<dd>{estimate.methods}</dd>
-				</div>
-				<div>
-					<dt>How combined</dt>
-					<dd>
-						{estimate.methods === 1
-							? "Single estimate"
-							: estimate.families.length === 1 &&
-								  new Set(loaded.map((value) => value.method.weight)).size === 1
-								? "Equal weighting"
-								: "Different weights"}
-					</dd>
-				</div>
-				<div>
-					<dt>Updated</dt>
-					<dd>{fetchedAt ? formatDateTime(fetchedAt) : "Unavailable"}</dd>
-				</div>
-			</dl>
-			<div class="valuation-comparison">
-				<header>
-					<div>
-						<Eyebrow>How the estimate is built</Eyebrow>
-						<h2>Combined estimate and inputs</h2>
-					</div>
+			<details>
+				<summary>How history is calculated</summary>
+				<div class="prose">
 					<p>
-						Each bar uses the same valuation scale. The percentage shows how
-						much the method counts toward the combined estimate.
+						The performance view sets each series to 100 at its first
+						observation in the selected timeframe. The Rai Index compounds the
+						equal-weighted daily returns of every other company available in
+						consecutive snapshots. It excludes the company being viewed.
 					</p>
-				</header>
-				<ol>
-					<li class="total">
-						<div>
-							<strong>Rai estimate</strong>
-							<span>Combined current valuation</span>
-						</div>
-						<div class="valuation-comparison-track" aria-hidden="true">
-							<span
-								style={`inline-size:${maximum === 0 ? 0 : (estimate.value / maximum) * 100}%`}
-							/>
-						</div>
-						<small>Headline estimate</small>
-						<b>{formatMoney(estimate.value, true)}</b>
-					</li>
-					{rows.map(({ value, weight }) => (
-						<li>
-							<div>
-								<strong>{methodLabel(value)}</strong>
-								<span>
-									{formatDifference(valuationValue(value), estimate.value)}
-								</span>
-							</div>
-							<div class="valuation-comparison-track" aria-hidden="true">
-								<span
-									style={`inline-size:${maximum === 0 ? 0 : (valuationValue(value) / maximum) * 100}%`}
-								/>
-							</div>
-							<small>{formatProbability(weight)} of combined estimate</small>
-							<b>{formatMoney(valuationValue(value), true)}</b>
-						</li>
-					))}
-				</ol>
-				{failed > 0 ? (
-					<details class="inline-disclosure warning-disclosure">
-						<summary>
-							{failed} configured {plural(failed, "method")} unavailable
-						</summary>
-						<p>
-							Unavailable methods are excluded before the active weights are
-							normalized.
-						</p>
-					</details>
-				) : null}
-			</div>
-		</>
+					<p>
+						QQQ is the Invesco QQQ ETF, used as a public-market technology
+						benchmark. Rai stores the raw daily close from{" "}
+						<a
+							href="https://www.alphavantage.co/documentation/#daily"
+							target="_blank"
+							rel="noreferrer"
+						>
+							Alpha Vantage
+						</a>
+						, and non-trading days carry the latest prior close. This compares
+						prices, not dividend-adjusted total returns.
+					</p>
+					<p>
+						Volatility is the annualized sample standard deviation of daily
+						logarithmic changes over the latest 30 days. It describes movement
+						in Rai’s estimate, not the risk of a traded security.
+					</p>
+				</div>
+			</details>
+		</section>
 	);
 }
 
@@ -1689,398 +1069,231 @@ async function CompanyMethods(props: {
 	config: Company;
 	load: ReturnType<typeof resolveBoard>;
 }) {
-	const result = await props.load;
-	if (!result.value) {
-		return null;
-	}
-	const { estimate, failed, loaded } = result.value;
-	const weights = methodWeights(loaded);
+	const { value: board } = await props.load;
+	if (!board) return null;
 
 	return (
 		<>
-			<section class="shell company-methods-intro" id="methods">
-				<div class="section-heading">
-					<div>
-						<Eyebrow>Detailed calculations</Eyebrow>
-						<h2>Methods behind this estimate</h2>
-					</div>
-					<p>
-						For readers who want the math, each method’s probability inputs,
-						assumptions, sensitivity checks, and source markets are shown below.
-					</p>
-				</div>
-				<nav aria-label={`${props.config.name} valuation methods`}>
-					{weights.map(({ value, weight }, i) => (
-						<company.Anchor
-							params={{ name: props.config.slug }}
-							hash={value.method.id}
-						>
-							<span>{String(i + 1).padStart(2, "0")}</span>
-							<div>
-								<strong>{methodTitle(value.method)}</strong>
-								<small>
-									{formatMoney(valuationValue(value), true)} ·{" "}
-									{formatProbability(weight)} of combined estimate
-								</small>
-							</div>
-							<b aria-hidden="true">↓</b>
-						</company.Anchor>
-					))}
-				</nav>
-				{failed > 0 ? (
-					<details class="inline-disclosure warning-disclosure">
-						<summary>
-							{failed} configured {plural(failed, "method")} unavailable
-						</summary>
-						<p>The unavailable calculation is omitted from this list.</p>
-					</details>
-				) : null}
-			</section>
-			{weights.map(({ value, weight }, i) => (
-				<article class="company-method" id={value.method.id}>
-					<header class="shell company-method-header">
-						<div class="prose">
-							<Eyebrow>
-								Method {String(i + 1).padStart(2, "0")} ·{" "}
-								{value.method.family.replaceAll("-", " ")}
-							</Eyebrow>
-							<h2>{methodTitle(value.method)}</h2>
-							<p>{methodSummary(value.method)}</p>
-							<nav aria-label={`${methodTitle(value.method)} resources`}>
-								<methodology.Anchor params={{ method: value.method.method }}>
-									Read methodology <span aria-hidden="true">↗</span>
-								</methodology.Anchor>
-								<apiCalculation.Anchor
-									params={{
-										name: props.config.slug,
-										method: value.method.id,
-									}}
-									target="_blank"
-								>
-									View API response <span aria-hidden="true">↗</span>
-								</apiCalculation.Anchor>
-							</nav>
-						</div>
-						<div class="company-method-value">
-							<span>Method estimate</span>
-							<strong>{formatMoney(valuationValue(value), true)}</strong>
-							<dl>
-								<div>
-									<dt>Difference from Rai estimate</dt>
-									<dd>
-										{formatDifference(valuationValue(value), estimate.value)}
-									</dd>
-								</div>
-								<div>
-									<dt>Share of combined estimate</dt>
-									<dd>{formatProbability(weight)}</dd>
-								</div>
-								<div>
-									<dt>Updated</dt>
-									<dd>
-										{value.fetchedAt
-											? formatDateTime(value.fetchedAt)
-											: "Unavailable"}
-									</dd>
-								</div>
-							</dl>
-						</div>
-					</header>
+			{methodWeights(board.loaded).map(({ value, weight }) => (
+				<section id={value.method.id}>
+					<h2>
+						{methodTitle(value.method)}
+						{board.loaded.length > 1 ? (
+							<small>
+								{formatMoney(valuationValue(value), true)} ·{" "}
+								{formatProbability(weight)} of the estimate
+							</small>
+						) : null}
+					</h2>
 					{value.kind === "threshold" ? (
 						<ThresholdAnalysis config={props.config} value={value} />
 					) : (
 						<IpoAnalysis config={props.config} value={value} />
 					)}
-				</article>
+					<p class="muted">
+						<methodology.Anchor params={{ method: value.method.method }}>
+							Read methodology
+						</methodology.Anchor>{" "}
+						·{" "}
+						<apiCalculation.Anchor
+							params={{ name: props.config.slug, method: value.method.id }}
+							target="_blank"
+						>
+							View API response
+						</apiCalculation.Anchor>
+					</p>
+				</section>
 			))}
+			<p class="muted">
+				This is not an ownership interest in {props.config.name}, an offer to
+				buy or sell securities, or investment advice.
+			</p>
 		</>
 	);
+}
+
+function BidAsk({ quote }: { quote: Pick<Quote, "bid" | "ask"> }) {
+	return (
+		<>
+			{quote.bid == null ? "—" : formatProbability(quote.bid)} /{" "}
+			{quote.ask == null ? "—" : formatProbability(quote.ask)}
+			{wide(quote) ? "*" : ""}
+		</>
+	);
+}
+
+/** Explains the marks and age of the quotes in the table above it. */
+function QuoteNotes({ quotes }: { quotes: Quote[] }) {
+	const old = quotes.filter(stale).length;
+	const fetchedAt = quotes[0]?.fetchedAt;
+	return (
+		<p class="muted">
+			{fetchedAt ? `Polymarket quotes from ${formatDateTime(fetchedAt)}. ` : ""}
+			{quotes.some(wide)
+				? "* Spread over 10 points, so Rai uses the last trade when there is one. "
+				: ""}
+			{old > 0
+				? `${old} of ${quotes.length} records had not been updated for a day when Rai fetched them.`
+				: ""}
+		</p>
+	);
+}
+
+function volume(value: number | null) {
+	return value == null ? "—" : compactDollars.format(value);
 }
 
 function IpoAnalysis(props: {
 	config: Company;
 	value: Extract<LoadedMethod, { kind: "ipo" }>;
 }) {
-	const { config, value } = props;
-	const { current, assumptions } = value;
-
-	const lowRate = assumptions.discountRate / 2;
-	const highRate = assumptions.discountRate * 2;
-	const lowPresent = calculate(current.outcomes, {
-		...assumptions,
-		discountRate: lowRate,
-	}).presentImpliedValue;
-	const highPresent = calculate(current.outcomes, {
-		...assumptions,
-		discountRate: highRate,
-	}).presentImpliedValue;
+	const { current, assumptions } = props.value;
 	const privateValue = assumptions.noIpoCurrentValue;
-	const [lowPrivate, highPrivate] =
-		privateValue == null
-			? []
-			: [0.75, 1.25].map((factor) => ({
-					value: privateValue * factor,
-					result: calculate(current.outcomes, {
-						...assumptions,
-						noIpoCurrentValue: privateValue * factor,
-					}).presentImpliedValue,
-				}));
+	const vary = (change: Partial<Assumptions>) =>
+		formatMoney(
+			calculate(current.outcomes, { ...assumptions, ...change })
+				.presentImpliedValue,
+			true,
+		);
 
 	return (
 		<>
-			<section class="shell metric-grid">
-				<Metric
-					label={
-						config.methods.length === 1
-							? "Rai current valuation"
-							: "IPO-cap current equivalent"
-					}
-					value={formatMoney(current.presentImpliedValue, true)}
-					note={
-						config.methods.length === 1
-							? "Single-method estimate · IPO-cap current equivalent"
-							: "Public market cap based on outstanding shares"
-					}
-					accent
-				/>
-				<Metric
-					label="Conditional IPO valuation"
-					value={formatMoney(current.conditionalIpoValue)}
-					note="Assuming an IPO by the deadline"
-				/>
-				<Metric
-					label="Discounted IPO scenario"
-					value={formatMoney(current.discountedIpoValue)}
-					note={`IPO branch discounted ${current.years.toFixed(2)} years`}
-				/>
-				<Metric
-					label="Probability of IPO"
-					value={formatProbability(current.ipoProbability)}
-					note={`By ${formatDate(assumptions.expectedDate)}`}
-				/>
-			</section>
-
-			<section class="shell section" id={`${value.method.id}-distribution`}>
-				<div class="section-heading">
-					<div>
-						<Eyebrow>Probability distribution</Eyebrow>
-						<h3>Normalized market probabilities</h3>
-					</div>
-					<p>
-						The chart shows the probability Rai uses for each possible outcome.
-						Source values and adjustment details are in the audit table.
-					</p>
+			<p>
+				Uses the odds of each first-day market value if {props.config.name} goes
+				public by {formatDate(assumptions.expectedDate)}, discounted to today.
+			</p>
+			<Facts
+				rows={[
+					["Chance of an IPO", formatProbability(current.ipoProbability)],
+					["Value at an IPO", formatMoney(current.conditionalIpoValue, true)],
+					[
+						"Discounted to today",
+						formatMoney(current.discountedIpoValue, true),
+					],
+					[
+						"Value without an IPO",
+						privateValue == null
+							? "No market"
+							: formatMoney(privateValue, true),
+					],
+				]}
+			/>
+			<details>
+				<summary>Market prices</summary>{" "}
+				<div class="table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th>Outcome</th>
+								<th>Price</th>
+								<th>Adjusted</th>
+								<th>Bid / ask</th>
+								<th>Counted as</th>
+								<th>Traded</th>
+							</tr>
+						</thead>
+						<tbody>
+							{current.outcomes.map((outcome) => (
+								<tr>
+									<td>
+										<a
+											href={outcome.sourceUrl}
+											target="_blank"
+											rel="noreferrer"
+										>
+											{outcome.label}
+										</a>
+									</td>
+									<td>{formatProbability(outcome.rawProbability)}</td>
+									<td>{formatProbability(outcome.normalizedProbability)}</td>
+									<td>
+										<BidAsk quote={outcome} />
+									</td>
+									<td>
+										{outcome.representativeValue == null
+											? "—"
+											: formatMoney(outcome.representativeValue)}
+									</td>
+									<td>{volume(outcome.volume)}</td>
+								</tr>
+							))}
+						</tbody>
+						<tfoot>
+							<tr>
+								<td>Total</td>
+								<td>{formatProbability(current.rawProbabilitySum)}</td>
+								<td>{formatProbability(1)}</td>
+								<td />
+								<td />
+								<td />
+							</tr>
+						</tfoot>
+					</table>
 				</div>
-				<Distribution result={current} />
-				<details>
-					<summary>Open audit table</summary>
-					<AuditTable result={current} />
-				</details>
-			</section>
-
-			<section class="dark-section" id={`${value.method.id}-calculation`}>
-				<div class="shell">
-					<div class="section-heading">
-						<div>
-							<Eyebrow>Calculation details</Eyebrow>
-							<h3>IPO-ladder calculation</h3>
-						</div>
-						<p>
-							All monetary values are calculated internally in millions of US
-							dollars.
-						</p>
-					</div>
-					<ol class="formula-steps">
+				<QuoteNotes quotes={current.outcomes} />
+			</details>{" "}
+			<details>
+				<summary>Calculation</summary>
+				<div class="prose">
+					<ol>
 						<li>
-							<span>01</span>
-							<div>
-								<h4>Normalize the ladder</h4>
-								<p>
-									Each raw probability ÷{" "}
-									{formatProbability(current.rawProbabilitySum)}
-								</p>
-							</div>
-							<strong>100.0%</strong>
+							Divide each price by the{" "}
+							{formatProbability(current.rawProbabilitySum)} total, so the
+							outcomes add up to 100%. The gap comes from spreads and uneven
+							trading, not a Polymarket fee.
 						</li>
 						<li>
-							<span>02</span>
-							<div>
-								<h4>Weight IPO outcomes</h4>
-								<p>Σ conditional probability × assigned bracket value</p>
-							</div>
-							<strong>{formatMoney(current.conditionalIpoValue)}</strong>
+							Average the bracket values by their adjusted odds, assuming an
+							IPO: {formatMoney(current.conditionalIpoValue, true)}.
 						</li>
 						<li>
-							<span>03</span>
-							<div>
-								<h4>Discount the future IPO branch</h4>
-								<p>
-									IPO scenario ÷ (1 +{" "}
-									{formatProbability(assumptions.discountRate)})^
-									{current.years.toFixed(2)}
-								</p>
-							</div>
-							<strong>{formatMoney(current.discountedIpoValue)}</strong>
+							Discount that by {formatProbability(assumptions.discountRate)} a
+							year for {current.years.toFixed(2)} years:{" "}
+							{formatMoney(current.discountedIpoValue, true)}.
 						</li>
 						<li>
-							<span>04</span>
-							<div>
-								<h4>
-									{privateValue == null
-										? "Use the IPO value alone"
-										: "Combine both outcomes"}
-								</h4>
-								<p>
-									{privateValue == null
-										? "No market tracks the current private value, so the chance of no IPO is left out"
-										: `IPO odds × discounted IPO value + no-IPO odds × the ${formatMoney(privateValue)} valuation-targets estimate`}
-								</p>
-							</div>
-							<strong>{formatMoney(current.presentImpliedValue)}</strong>
+							{privateValue == null
+								? "Use that value alone. No market tracks the current private value, so the chance of no IPO is left out."
+								: `Combine it with the ${formatMoney(privateValue, true)} valuation-targets estimate, using the odds of each: ${formatMoney(current.presentImpliedValue, true)}.`}
 						</li>
 					</ol>
+					<p>
+						Closed brackets use their midpoint. The lowest uses 75% of its upper
+						limit and the highest uses 120% of its lower limit.
+					</p>
 				</div>
-			</section>
-
-			<section class="shell section split">
+			</details>
+			<details>
+				<summary>If the assumptions change</summary>
+				<Facts
+					rows={[
+						...[0.5, 2].map((factor): [string, string] => {
+							const discountRate = assumptions.discountRate * factor;
+							return [
+								`${formatProbability(discountRate)} discount rate`,
+								vary({ discountRate }),
+							];
+						}),
+						...(privateValue == null
+							? []
+							: [0.75, 1.25].map((factor): [string, string] => {
+									const noIpoCurrentValue = privateValue * factor;
+									return [
+										`${formatMoney(noIpoCurrentValue, true)} without an IPO`,
+										vary({ noIpoCurrentValue }),
+									];
+								})),
+					]}
+				/>
+			</details>
+			<details>
+				<summary>Limitations</summary>
 				<div class="prose">
-					<Eyebrow>Assumptions</Eyebrow>
-					<h3>Assumptions behind this estimate</h3>
 					<p>
-						Closed brackets use their midpoint. The lowest bracket uses 75% of
-						its upper limit and the highest uses 120% of its lower limit.
-					</p>
-					<p>
-						{privateValue == null
-							? "Rai has no market for the current private value. It uses the IPO value alone, which probably reads high because companies tend to go public when they are doing well."
-							: "If there is no IPO, Rai uses the current value from the valuation-targets method. That value is already current, so it is not discounted."}
-					</p>
-				</div>
-				<AssumptionList assumptions={assumptions} />
-			</section>
-
-			<section class="shell section">
-				<div class="section-heading">
-					<div>
-						<Eyebrow>Sensitivity</Eyebrow>
-						<h3>One-variable sensitivity analysis</h3>
-					</div>
-					<p>Each check changes one assumption and keeps the others.</p>
-				</div>
-				<div class="sensitivity-grid">
-					<Metric
-						label={`${formatProbability(lowRate)} discount rate`}
-						value={formatMoney(lowPresent)}
-					/>
-					<Metric
-						label={`${formatProbability(highRate)} discount rate`}
-						value={formatMoney(highPresent)}
-					/>
-					{[lowPrivate, highPrivate].map((scenario) =>
-						scenario ? (
-							<Metric
-								label={`${formatMoney(scenario.value)} no-IPO value`}
-								value={formatMoney(scenario.result)}
-							/>
-						) : null,
-					)}
-				</div>
-			</section>
-
-			<section class="shell section">
-				<div class="section-heading">
-					<div>
-						<Eyebrow>Source markets</Eyebrow>
-						<h3>Polymarket source quotes</h3>
-					</div>
-					<ProviderIdentity
-						id="polymarket"
-						note="Gamma API · tight midpoint, then last trade"
-					/>
-				</div>
-				<div class="source-list">
-					{current.outcomes.map((outcome) => (
-						<article>
-							<div>
-								<span class="badge">{outcome.selectedMethod}</span>
-								<h4>{outcome.label}</h4>
-								<p>{outcome.sourceQuestion}</p>
-							</div>
-							<dl>
-								<div>
-									<dt>Bid / ask</dt>
-									<dd class="data-with-caveat">
-										<span>
-											{outcome.bid == null
-												? "—"
-												: formatProbability(outcome.bid)}{" "}
-											/{" "}
-											{outcome.ask == null
-												? "—"
-												: formatProbability(outcome.ask)}
-										</span>
-										{wide(outcome) ? (
-											<Caveat label="Wide bid–ask spread" warning>
-												<p>
-													The spread is{" "}
-													{formatProbability(
-														(outcome.ask ?? 0) - (outcome.bid ?? 0),
-													)}
-													, above Rai’s 10 percentage-point warning threshold.
-												</p>
-											</Caveat>
-										) : null}
-									</dd>
-								</div>
-								<div>
-									<dt>Volume</dt>
-									<dd>
-										{outcome.volume == null
-											? "—"
-											: `$${Math.round(outcome.volume).toLocaleString("en-US")}`}
-									</dd>
-								</div>
-								<div>
-									<dt>Provider / fetched</dt>
-									<dd class="data-with-caveat">
-										<span>
-											{outcome.sourceUpdatedAt
-												? formatDateTime(outcome.sourceUpdatedAt)
-												: "—"}{" "}
-											/ {formatDateTime(outcome.fetchedAt)}
-										</span>
-										{stale(outcome) ? (
-											<Caveat label="Provider record may be stale" warning>
-												<p>
-													The provider record was last updated more than 24
-													hours before Rai fetched it.
-												</p>
-											</Caveat>
-										) : null}
-									</dd>
-								</div>
-							</dl>
-							<a href={outcome.sourceUrl} target="_blank" rel="noreferrer">
-								View market <span aria-hidden="true">↗</span>
-							</a>
-						</article>
-					))}
-				</div>
-			</section>
-
-			<details class="shell disclosure disclosure-details">
-				<summary>Important limitations</summary>
-				<div class="prose">
-					<h3>Scope and limitations</h3>
-					<p>
-						Prediction prices may be illiquid, stale, or distorted. Open-ended
-						brackets require judgment. First-day IPO market capitalization is
-						not intrinsic value, and this model does not account for future
-						dilution, capital raised, or operating fundamentals.
-					</p>
-					<p>
-						This estimate is not an ownership interest in {config.name}, an
-						offer to buy or sell securities, or investment advice.
+						Prices may be illiquid, stale, or distorted, and open-ended brackets
+						require judgment. First-day market capitalization is not intrinsic
+						value. This method does not account for future dilution, capital
+						raised, or operating fundamentals.
 					</p>
 				</div>
 			</details>
@@ -2092,282 +1305,124 @@ function ThresholdAnalysis(props: {
 	config: Company;
 	value: Extract<LoadedMethod, { kind: "threshold" }>;
 }) {
-	const { config, value } = props;
-	const { current, method } = value;
+	const { current, method } = props.value;
+	const poor = (threshold: (typeof current.thresholds)[number]) =>
+		Math.abs(threshold.rawProbability - threshold.fittedProbability) > 0.1;
 
 	return (
 		<>
-			<section class="shell metric-grid">
-				<Metric
-					label="Estimated current value"
-					value={formatMoney(current.value, true)}
-					note="This method’s input to the Rai current valuation"
-					accent
-				/>
-				<Metric
-					label="Best-fitting range"
-					value={`${formatMoney(current.low)}–${formatMoney(current.high)}`}
-					note="Middle 80% of the values that fit the quotes"
-				/>
-				<Metric
-					label="Nearest target below"
-					value={formatMoney(current.lower)}
-					note="Not yet reached, so the value should be above it"
-				/>
-				<Metric
-					label="Nearest target above"
-					value={formatMoney(current.upper)}
-					note="Not yet reached, so the value should be below it"
-				/>
-			</section>
-
-			<section class="shell section" id={`${method.id}-distribution`}>
-				<div class="section-heading">
-					<div>
-						<Eyebrow>Market quotes</Eyebrow>
-						<h3>Chance of reaching each target</h3>
-					</div>
+			<p>
+				Finds the value that best explains the odds of {props.config.name}{" "}
+				rising or falling to each target before its deadline.
+			</p>
+			<Facts
+				rows={[
+					["Estimate", formatMoney(current.value, true)],
+					[
+						"Best-fitting range",
+						`${formatMoney(current.low, true)}–${formatMoney(current.high, true)}`,
+					],
+					["Nearest target below", formatMoney(current.lower)],
+					["Nearest target above", formatMoney(current.upper)],
+				]}
+			/>
+			<details>
+				<summary>Market prices</summary>{" "}
+				{[...Map.groupBy(current.thresholds, ({ deadline }) => deadline)].map(
+					([deadline, thresholds]) => (
+						<div class="table-wrap">
+							<table>
+								<thead>
+									<tr>
+										<th>By {formatDate(deadline)}</th>
+										<th>Price</th>
+										<th>Fitted</th>
+										<th>Bid / ask</th>
+										<th>Traded</th>
+									</tr>
+								</thead>
+								<tbody>
+									{thresholds.map((threshold) => (
+										<tr>
+											<td>
+												<a
+													href={threshold.sourceUrl}
+													target="_blank"
+													rel="noreferrer"
+												>
+													{threshold.label}
+												</a>
+											</td>
+											<td>{formatProbability(threshold.rawProbability)}</td>
+											<td>
+												{formatProbability(threshold.fittedProbability)}
+												{poor(threshold) ? "†" : ""}
+											</td>
+											<td>
+												<BidAsk quote={threshold} />
+											</td>
+											<td>{volume(threshold.volume)}</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					),
+				)}
+				<QuoteNotes quotes={current.thresholds} />
+				{current.thresholds.some(poor) ? (
+					<p class="muted">
+						† The estimate explains this price poorly. They differ by more than
+						10 points.
+					</p>
+				) : null}
+			</details>{" "}
+			<details>
+				<summary>Calculation</summary>
+				<div class="prose">
 					<p>
-						Each contract prices the chance that {config.name}’s valuation
-						reaches a target at any time before its deadline.{" "}
+						A target close to today’s value is likely to be reached, and a
+						distant one is not. The prices on both sides show where the value
+						sits now.
+					</p>
+					<ol>
+						<li>
+							Take the {current.thresholds.length} targets that are still open.
+						</li>
+						<li>
+							The value must lie between the nearest targets,{" "}
+							{formatMoney(current.lower)} and {formatMoney(current.upper)}.
+						</li>
+						<li>
+							Score every value in that range by comparing the prices with the
+							chance that a random walk touches each target. Wide quotes count
+							for less.
+						</li>
+						<li>
+							Average the values by score: {formatMoney(current.value, true)}.
+							The middle 80% runs from {formatMoney(current.low, true)} to{" "}
+							{formatMoney(current.high, true)}.
+						</li>
+					</ol>
+				</div>
+			</details>
+			<details>
+				<summary>Limitations</summary>
+				<div class="prose">
+					<p>
+						The markets resolve on valuations reported by Nasdaq Private Market,
+						or on public market value after a listing. These can differ from a
+						funding round or an IPO price. Thin markets move this estimate
+						easily, and the random walk ignores sudden jumps such as a new
+						round.{" "}
 						<a
 							href={method.data.events[0]?.url}
 							target="_blank"
 							rel="noreferrer"
 						>
-							Read the source rules <span aria-hidden="true">↗</span>
+							Read the source rules
 						</a>
 						.
-					</p>
-				</div>
-				{[...Map.groupBy(current.thresholds, ({ deadline }) => deadline)].map(
-					([deadline, thresholds]) => (
-						<>
-							<h4 class="distribution-deadline">By {formatDate(deadline)}</h4>
-							<div class="distribution">
-								{thresholds.map((threshold) => (
-									<div
-										class={
-											threshold.direction === "down"
-												? "distribution-row distribution-row-muted"
-												: "distribution-row"
-										}
-									>
-										<div class="distribution-label">
-											<strong>{threshold.label}</strong>
-											<span>{formatProbability(threshold.rawProbability)}</span>
-										</div>
-										<div class="track" aria-hidden="true">
-											<span
-												style={`inline-size:${Math.max(threshold.rawProbability * 100, 0.35)}%`}
-											/>
-										</div>
-										<div class="distribution-detail">
-											<span>
-												{formatProbability(threshold.fittedProbability)} fitted
-											</span>
-										</div>
-									</div>
-								))}
-							</div>
-						</>
-					),
-				)}
-			</section>
-
-			<section class="dark-section" id={`${method.id}-calculation`}>
-				<div class="shell">
-					<div class="section-heading">
-						<div>
-							<Eyebrow>Calculation details</Eyebrow>
-							<h3>From targets to a current value</h3>
-						</div>
-						<p>
-							A target close to today’s value is likely to be reached, and a
-							distant one is not. The quotes on both sides therefore show where
-							the value sits now.
-						</p>
-					</div>
-					<ol class="formula-steps">
-						<li>
-							<span>01</span>
-							<div>
-								<h4>Select market quotes</h4>
-								<p>
-									Use every target that is still open. Targets already reached
-									are left out
-								</p>
-							</div>
-							<strong>{current.thresholds.length} contracts</strong>
-						</li>
-						<li>
-							<span>02</span>
-							<div>
-								<h4>Bound the current value</h4>
-								<p>
-									It must lie between the nearest open targets below and above
-								</p>
-							</div>
-							<strong>
-								{formatMoney(current.lower)}–{formatMoney(current.upper)}
-							</strong>
-						</li>
-						<li>
-							<span>03</span>
-							<div>
-								<h4>Score every value in that range</h4>
-								<p>
-									Compare the quotes with the chance that a random walk from
-									each value touches each target. Wide quotes count for less
-								</p>
-							</div>
-							<strong>
-								{formatMoney(current.low)}–{formatMoney(current.high)}
-							</strong>
-						</li>
-						<li>
-							<span>04</span>
-							<div>
-								<h4>Average the values by score</h4>
-								<p>Better-fitting values count for more</p>
-							</div>
-							<strong>{formatMoney(current.value, true)}</strong>
-						</li>
-					</ol>
-				</div>
-			</section>
-
-			<section class="shell section">
-				<div class="section-heading">
-					<div>
-						<Eyebrow>Source markets</Eyebrow>
-						<h3>Polymarket valuation targets</h3>
-					</div>
-					<ProviderIdentity
-						id={value.method.data.provider}
-						note="Gamma and Data APIs"
-					/>
-				</div>
-				<div class="source-list source-list-four">
-					{current.thresholds.map((threshold) => {
-						return (
-							<article>
-								<div>
-									<span class="badge">{threshold.selectedMethod}</span>
-									<h4>
-										{threshold.label} by {formatDate(threshold.deadline)}
-									</h4>
-									<p>{threshold.sourceQuestion}</p>
-								</div>
-								<dl>
-									<div>
-										<dt>Source / fitted</dt>
-										<dd class="data-with-caveat">
-											<span>
-												{formatProbability(threshold.rawProbability)} /{" "}
-												{formatProbability(threshold.fittedProbability)}
-											</span>
-											{Math.abs(
-												threshold.rawProbability - threshold.fittedProbability,
-											) > 0.1 ? (
-												<Caveat label="About this fitted target" warning>
-													<p>
-														The estimate explains this quote poorly: the two
-														differ by more than 10 percentage points.
-													</p>
-												</Caveat>
-											) : null}
-										</dd>
-									</div>
-									<div>
-										<dt>Bid / ask</dt>
-										<dd class="data-with-caveat">
-											<span>
-												{threshold.bid == null
-													? "—"
-													: formatProbability(threshold.bid)}{" "}
-												/{" "}
-												{threshold.ask == null
-													? "—"
-													: formatProbability(threshold.ask)}
-											</span>
-											{wide(threshold) ? (
-												<Caveat label="Wide bid–ask spread" warning>
-													<p>
-														The spread is{" "}
-														{formatProbability(
-															(threshold.ask ?? 0) - (threshold.bid ?? 0),
-														)}
-														, so Rai uses the last trade when there is one and
-														gives this quote less weight.
-													</p>
-												</Caveat>
-											) : null}
-										</dd>
-									</div>
-									<div>
-										<dt>Wallets / volume</dt>
-										<dd class="data-with-caveat">
-											<span>
-												{threshold.participants == null
-													? "—"
-													: threshold.participants.toLocaleString("en-US")}{" "}
-												{" / "}
-												{threshold.volume == null
-													? "—"
-													: `$${Math.round(threshold.volume).toLocaleString("en-US")}`}
-											</span>
-											<Caveat label="About wallet counts">
-												<p>
-													These are trading wallets, not verified people. They
-													are diagnostic only and do not affect the fit.
-												</p>
-											</Caveat>
-										</dd>
-									</div>
-									<div>
-										<dt>Provider / fetched</dt>
-										<dd class="data-with-caveat">
-											<span>
-												{threshold.sourceUpdatedAt
-													? formatDateTime(threshold.sourceUpdatedAt)
-													: "—"}{" "}
-												/ {formatDateTime(threshold.fetchedAt)}
-											</span>
-											{stale(threshold) ? (
-												<Caveat label="Provider record may be stale" warning>
-													<p>
-														The provider record was last updated more than 24
-														hours before Rai fetched it.
-													</p>
-												</Caveat>
-											) : null}
-										</dd>
-									</div>
-								</dl>
-								<a href={threshold.sourceUrl} target="_blank" rel="noreferrer">
-									View market <span aria-hidden="true">↗</span>
-								</a>
-							</article>
-						);
-					})}
-				</div>
-			</section>
-
-			<details class="shell disclosure disclosure-details">
-				<summary>Important limitations</summary>
-				<div class="prose">
-					<h3>Scope and limitations</h3>
-					<p>
-						The contracts resolve on valuations reported by Nasdaq Private
-						Market, or on public market value after a listing. Private-market
-						valuations can differ from a funding round or an IPO price. Thin
-						markets move this estimate easily, and the random-walk model ignores
-						sudden jumps such as a new round.
-					</p>
-					<p>
-						This estimate is not an ownership interest in {config.name}, an
-						offer to buy or sell securities, or investment advice.
 					</p>
 				</div>
 			</details>
@@ -2375,398 +1430,120 @@ function ThresholdAnalysis(props: {
 	);
 }
 
-function ProviderIdentity(props: { id: string; note: string }) {
-	const provider = getProvider(props.id);
-	if (!provider) return null;
-
-	return (
-		<div class="provider-identity">
-			<a
-				href={provider.website}
-				target="_blank"
-				rel="noreferrer"
-				aria-label={`${provider.name} website`}
-			>
-				{provider.asset ? (
-					<img src={polymarket} alt="" width="36" height="36" />
-				) : null}
-				<strong>{provider.name}</strong>
-			</a>
-			<small>
-				{props.note} ·{" "}
-				<a href={provider.docs} target="_blank" rel="noreferrer">
-					API docs
-				</a>{" "}
-				·{" "}
-				<a href={provider.terms} target="_blank" rel="noreferrer">
-					terms
-				</a>
-			</small>
-		</div>
-	);
-}
-
 function MethodSources(props: { method: string }) {
-	const sources = getMethodProviders(props.method);
-
 	return (
-		<section class="method-sources" id="data-sources">
-			<Eyebrow>Data provenance</Eyebrow>
-			<h2>Data sources and permissions</h2>
-			<p>
-				Provider names identify the origin of source data. Open a provider’s
-				notice for usage and attribution context.
-			</p>
-			<div class="provider-grid">
-				{sources.map((provider) => (
-					<article>
-						<header>
-							<div class="provider-name">
-								{provider.asset ? (
-									<img src={polymarket} alt="" width="44" height="44" />
-								) : null}
-								<h3>{provider.name}</h3>
-							</div>
-							<span class={`provider-status ${provider.status}`}>
-								{provider.status === "active"
-									? "Active source"
-									: "Permission required"}
-							</span>
-						</header>
-						<p>{provider.description}</p>
-						<details class="provider-notice">
-							<summary>Usage and attribution</summary>
-							<p>{provider.notice}</p>
-						</details>
-						<nav aria-label={`${provider.name} source documentation`}>
-							<a href={provider.website} target="_blank" rel="noreferrer">
-								Provider
-							</a>
-							<a href={provider.docs} target="_blank" rel="noreferrer">
-								Data documentation
-							</a>
-							<a href={provider.terms} target="_blank" rel="noreferrer">
-								Terms
-							</a>
-							{provider.brand ? (
-								<a href={provider.brand} target="_blank" rel="noreferrer">
-									Brand assets
-								</a>
-							) : null}
-						</nav>
-					</article>
-				))}
-			</div>
+		<section id="data-sources">
+			<h2>Data sources</h2>
+			{getMethodProviders(props.method).map((provider) => (
+				<p>
+					{provider.name}. {provider.description} {provider.notice}{" "}
+					<a href={provider.website} target="_blank" rel="noreferrer">
+						Website
+					</a>
+					,{" "}
+					<a href={provider.docs} target="_blank" rel="noreferrer">
+						documentation
+					</a>
+					,{" "}
+					<a href={provider.terms} target="_blank" rel="noreferrer">
+						terms
+					</a>
+					.
+				</p>
+			))}
 		</section>
 	);
 }
 
-export const methodologies = Route.get("/methodology", async () => {
-	const { companies } = await getCatalog();
-	return (
-		<Page
-			title="Valuation methodologies"
-			description="A plain-language directory of Rai’s Polymarket-based company valuation methods and their distinct measurement targets."
-		>
-			<MethodologiesPage companies={companies} />
-		</Page>
-	);
-});
-
-function MethodologiesPage({ companies }: { companies: Company[] }) {
-	const applied = new Set<string>(
-		companies.flatMap((company) =>
-			company.methods.map((assignment) => assignment.method),
-		),
-	);
-	applied.add(ensemble);
-
-	return (
+export const methodologies = Route.get("/methodology", () => (
+	<Page
+		title="Valuation methodologies"
+		description="A plain-language directory of Rai’s Polymarket-based company valuation methods and their distinct measurement targets."
+	>
 		<main id="content">
-			<section class="methodology-hero">
-				<div class="shell">
-					<Eyebrow>Methodology</Eyebrow>
-					<div class="methodology-hero-grid">
-						<h1>Different contracts, one derived current estimate.</h1>
-						<div class="prose">
-							<p>
-								The IPO ladder estimates a current equivalent of future
-								first-day public capitalization. The valuation-targets method
-								finds the current value that best explains the odds of rising or
-								falling to set levels.
-							</p>
-							<p>
-								Rai’s ensemble then combines those comparable current-equivalent
-								outputs with explicit method and evidence-family weights.
-							</p>
-						</div>
-					</div>
-					<dl class="methodology-stats">
-						<div>
-							<dt>Documented {plural(methods.length, "method", "methods")}</dt>
-							<dd>{methods.length}</dd>
-						</div>
-						<div>
-							<dt>Currently applied</dt>
-							<dd>{applied.size}</dd>
-						</div>
-						<div>
-							<dt>Active data source</dt>
-							<dd>Polymarket</dd>
-						</div>
-					</dl>
-				</div>
-			</section>
-
-			<section
-				class="shell methodology-catalog"
-				aria-labelledby="method-directory"
-			>
-				<header class="methodology-catalog-heading prose">
-					<Eyebrow>Method directory</Eyebrow>
-					<h2 id="method-directory">What each method does</h2>
-					<p>
-						These summaries omit the math. Open a method for its complete
-						definition and data-source requirements.
-					</p>
-				</header>
-
-				<div class="methodology-cards">
-					{methods.map((method, i) => {
-						const companiesUsingMethod =
-							method.name === ensemble
-								? companies
-								: companies.filter((company) =>
-										company.methods.some(
-											(assignment) => assignment.method === method.name,
-										),
-									);
-						const sources = getMethodProviders(method.name);
-						const inactive =
-							method.content.frontmatter.status.startsWith("Inactive");
-
-						return (
-							<article class="methodology-card">
-								<header>
-									<span class="methodology-number">
-										{String(i + 1).padStart(2, "0")}
-									</span>
-									<span
-										class={`methodology-status ${inactive ? "inactive" : "active"}`}
-									>
-										{method.content.frontmatter.status}
-									</span>
-								</header>
-								<h2>{method.content.frontmatter.title}</h2>
-								<p>{method.content.frontmatter.summary}</p>
-								<dl>
-									<div>
-										<dt>Use</dt>
-										<dd>
-											{companiesUsingMethod.length
-												? `${companiesUsingMethod.length} company ${
-														companiesUsingMethod.length === 1
-															? "model"
-															: "models"
-													}`
-												: "Not currently assigned"}
-										</dd>
-									</div>
-									<div>
-										<dt>Sources</dt>
-										<dd>
-											{sources.length
-												? sources.map((source) => source.name).join(", ")
-												: "None configured"}
-										</dd>
-									</div>
-								</dl>
-								<methodology.Anchor
-									class="methodology-card-link"
-									params={{ method: method.name }}
-								>
-									Read the full method <span aria-hidden="true">→</span>
-								</methodology.Anchor>
-							</article>
-						);
-					})}
-				</div>
-			</section>
-
-			<section class="shell methodology-primer">
-				<div class="prose">
-					<Eyebrow>How to read the results</Eyebrow>
-					<h2>Read each result according to its target.</h2>
-				</div>
-				<ol>
+			<header>
+				<h1>Methodology</h1>
+				<p>
+					Each method turns market prices into a current value. Rai then
+					averages the methods available for a company.
+				</p>
+			</header>
+			<ul class="list methods">
+				{methods.map(({ name, content }) => (
 					<li>
-						<span>01</span>
-						<div>
-							<strong>Start with evidence</strong>
-							<p>Polymarket supplies contract prices and source rules.</p>
-						</div>
+						<methodology.Anchor params={{ method: name }}>
+							<span>{content.frontmatter.title}</span>
+							<small>{content.frontmatter.summary}</small>
+						</methodology.Anchor>
 					</li>
-					<li>
-						<span>02</span>
-						<div>
-							<strong>Convert to a current equivalent</strong>
-							<p>
-								Each method applies its documented time and scenario assumptions
-								before it enters the combined estimate.
-							</p>
-						</div>
-					</li>
-					<li>
-						<span>03</span>
-						<div>
-							<strong>Combine with explicit weights</strong>
-							<p>
-								Rai averages within evidence families first, then across
-								families. The input range remains visible beside the result.
-							</p>
-						</div>
-					</li>
-				</ol>
-			</section>
+				))}
+			</ul>
 		</main>
-	);
-}
+	</Page>
+));
 
 export const roadmap = Route.get("/roadmap", () => (
 	<Page
 		title="Public roadmap"
 		description="Rai’s public roadmap for valuation research, broader market coverage, method calibration, and the long-term Rai Stone instrument concept."
 	>
-		<RoadmapPage />
-	</Page>
-));
-
-function RoadmapPage() {
-	const underway = roadmapItems.filter(
-		(item) => item.status === "underway",
-	).length;
-	const gated = roadmapItems.filter(
-		(item) => item.status === "permission-gated",
-	).length;
-
-	return (
 		<main id="content">
-			<section class="roadmap-hero">
-				<div class="shell">
-					<Eyebrow>Public roadmap · reviewed August 6, 2026</Eyebrow>
-					<div class="roadmap-hero-grid">
-						<h1>Research directions and product hypotheses.</h1>
-						<div class="prose">
-							<p>
-								This page records work Rai may pursue. It is a research queue,
-								not a committed release schedule.
-							</p>
-							<p>
-								Items advance when their data, validation, permission, and legal
-								requirements are sufficiently clear.
-							</p>
-						</div>
-					</div>
-					<dl class="roadmap-stats">
-						<div>
-							<dt>Tracked workstreams</dt>
-							<dd>{roadmapItems.length}</dd>
-						</div>
-						<div>
-							<dt>Underway</dt>
-							<dd>{underway}</dd>
-						</div>
-						<div>
-							<dt>Permission-gated</dt>
-							<dd>{gated}</dd>
-						</div>
-					</dl>
-				</div>
-			</section>
-
-			<nav class="shell roadmap-index" aria-label="Roadmap sections">
-				{roadmapStages.map((stage) => (
-					<roadmap.Anchor hash={stage.id}>
-						<span>{stage.label}</span>
-						<strong>{stage.title}</strong>
-					</roadmap.Anchor>
-				))}
-			</nav>
-
-			<div class="shell roadmap-sections">
-				{roadmapStages.map((stage) => (
-					<section class="roadmap-stage" id={stage.id}>
-						<header class="prose">
-							<Eyebrow>{stage.label}</Eyebrow>
-							<h2>{stage.title}</h2>
-							<p>{stage.description}</p>
-						</header>
-						<div class="roadmap-items">
-							{roadmapItems
-								.filter((item) => item.stage === stage.id)
-								.map((item) => (
-									<article class="roadmap-item" id={item.id}>
-										<header>
-											<h3>{item.title}</h3>
-											<span class={`badge roadmap-status ${item.status}`}>
-												{roadmapStatus[item.status]}
-											</span>
-										</header>
+			<header>
+				<h1>Roadmap</h1>
+				<p>
+					Work Rai may pursue. It is a research queue, not a release schedule.
+				</p>
+			</header>
+			{roadmapStages.map((stage) => (
+				<section class="list roadmap" id={stage.id}>
+					<h2>{stage.title}</h2>
+					<div>
+						{roadmapItems
+							.filter((item) => item.stage === stage.id)
+							.map((item) => (
+								<details id={item.id}>
+									<summary>
+										<span>{item.title}</span>
+										<span>{roadmapStatus[item.status]}</span>
+									</summary>
+									<div class="prose">
 										<p>{item.summary}</p>
 										<ul>
 											{item.points.map((point) => (
 												<li>{point}</li>
 											))}
 										</ul>
-										{item.id === "rai-stone" ? (
-											<div class="stone-model">
-												<h4>Proposed value path</h4>
-												<ol>
-													<li>
-														<span>01</span>
-														<strong>Market ladder</strong>
-														<p>
-															Eligible contracts define priced company outcomes.
-														</p>
-													</li>
-													<li>
-														<span>02</span>
-														<strong>Position basket</strong>
-														<p>
-															Rules determine collateral and contract exposure.
-														</p>
-													</li>
-													<li>
-														<span>03</span>
-														<strong>Reference NAV</strong>
-														<p>
-															Market marks and Rai’s math produce an auditable
-															value.
-														</p>
-													</li>
-													<li>
-														<span>04</span>
-														<strong>Stone unit</strong>
-														<p>
-															A future legal instrument could track that NAV.
-														</p>
-													</li>
-												</ol>
-												<p class="roadmap-note">
-													No Rai Stone exists today. Public access cannot be
-													assumed and would depend on the instrument’s legal
-													classification, licensed distribution, and investor
-													eligibility.
-												</p>
-											</div>
-										) : null}
-									</article>
-								))}
-						</div>
-					</section>
-				))}
-			</div>
+										{item.id === "rai-stone" ? <StoneModel /> : null}
+									</div>
+								</details>
+							))}
+					</div>
+				</section>
+			))}
+			<footer>
+				<p>Reviewed August 6, 2026.</p>
+			</footer>
 		</main>
+	</Page>
+));
+
+function StoneModel() {
+	return (
+		<>
+			<p>The proposed path from markets to a unit:</p>
+			<ol>
+				<li>Eligible contracts define priced company outcomes.</li>
+				<li>Rules determine collateral and contract exposure.</li>
+				<li>Market marks and Rai’s math produce an auditable value.</li>
+				<li>A future legal instrument could track that value.</li>
+			</ol>
+			<p>
+				No Rai Stone exists today. This is long-term feasibility research. It is
+				not a product announcement, offering, or launch schedule. Public access
+				cannot be assumed and would depend on the instrument’s legal
+				classification, licensed distribution, and investor eligibility.
+			</p>
+		</>
 	);
 }
 
@@ -2834,13 +1611,9 @@ export const methodology = Route.get("/methodology/:method", async (c) => {
 		c.res.status = 404;
 		return (
 			<Page title="Method not found">
-				<main id="content" class="shell empty-state">
-					<Eyebrow>404 · Methodology</Eyebrow>
+				<main id="content">
 					<h1>No Markdown file matches this method.</h1>
-					<methodology.Anchor
-						class="button"
-						params={{ method: "prediction-market-ipo" }}
-					>
+					<methodology.Anchor params={{ method: "prediction-market-ipo" }}>
 						View the IPO method
 					</methodology.Anchor>
 				</main>
@@ -2848,121 +1621,22 @@ export const methodology = Route.get("/methodology/:method", async (c) => {
 		);
 	}
 
-	const position = methods.indexOf(method);
-	const previous = position > 0 ? methods[position - 1] : undefined;
-	const next =
-		position < methods.length - 1 ? methods[position + 1] : undefined;
-	const entry = method.content;
-	const { companies } = await getCatalog();
-	const applied =
-		method.name === ensemble
-			? companies.length
-			: companies.filter((company) =>
-					company.methods.some(
-						(assignment) => assignment.method === method.name,
-					),
-				).length;
+	const { frontmatter, html } = method.content;
 
 	return (
-		<Page
-			title={entry.frontmatter.title}
-			description={entry.frontmatter.description}
-		>
+		<Page title={frontmatter.title} description={frontmatter.description}>
 			<main id="content">
-				<section class="method-hero">
-					<div class="shell">
-						<methodologies.Anchor class="method-breadcrumb">
-							Methodology <span aria-hidden="true">/</span>{" "}
-							{entry.frontmatter.eyebrow}
-						</methodologies.Anchor>
-						<div class="method-hero-grid">
-							<div>
-								<div class="method-kicker">
-									<span class="method-status">
-										<i aria-hidden="true" />
-										{entry.frontmatter.status}
-									</span>
-									<span>{entry.frontmatter.updated}</span>
-								</div>
-								<h1>{entry.frontmatter.title}</h1>
-							</div>
-							<div class="method-abstract">
-								<p>{entry.frontmatter.description}</p>
-								<dl>
-									<div>
-										<dt>Reading time</dt>
-										<dd>{entry.frontmatter.readTime}</dd>
-									</div>
-									<div>
-										<dt>Applies to</dt>
-										<dd>
-											{applied} company {applied === 1 ? "model" : "models"}
-										</dd>
-									</div>
-								</dl>
-							</div>
-						</div>
-					</div>
-				</section>
-
-				<div class="shell method-layout">
-					<aside class="method-toc">
-						<p>On this page</p>
-						<nav aria-label="Method contents">
-							{entry.headings
-								.filter((heading) => heading.level === 2 || heading.level === 3)
-								.map((heading) => (
-									<methodology.Anchor
-										class={heading.level === 3 ? "toc-sub" : undefined}
-										params={{ method: method.name }}
-										hash={heading.id}
-									>
-										{heading.name}
-									</methodology.Anchor>
-								))}
-							<methodology.Anchor
-								params={{ method: method.name }}
-								hash="data-sources"
-							>
-								Data sources and permissions
-							</methodology.Anchor>
-						</nav>
-						<div>
-							<span>Method ID</span>
-							<strong>{method.name}</strong>
-						</div>
-					</aside>
-
-					<article class="method-prose prose">
-						{Render.html(entry.html)}
-						<MethodSources method={method.name} />
-					</article>
-				</div>
-
-				<section class="shell method-navigation">
-					{previous ? (
-						<methodology.Anchor params={{ method: previous.name }}>
-							<span>Previous method</span>
-							<strong>{previous.content.frontmatter.title}</strong>
-						</methodology.Anchor>
-					) : (
-						<methodologies.Anchor>
-							<span>All methods</span>
-							<strong>Methodology index</strong>
-						</methodologies.Anchor>
-					)}
-					{next ? (
-						<methodology.Anchor params={{ method: next.name }}>
-							<span>Next method</span>
-							<strong>{next.content.frontmatter.title}</strong>
-						</methodology.Anchor>
-					) : (
-						<dashboard.Anchor>
-							<span>Applied estimates</span>
-							<strong>Company valuations</strong>
-						</dashboard.Anchor>
-					)}
-				</section>
+				<header>
+					<h1>{frontmatter.title}</h1>
+					<p>
+						{frontmatter.status} · {frontmatter.updated} ·{" "}
+						{frontmatter.readTime}
+					</p>
+				</header>
+				<article class="prose">
+					{Render.html(html)}
+					<MethodSources method={method.name} />
+				</article>
 			</main>
 		</Page>
 	);

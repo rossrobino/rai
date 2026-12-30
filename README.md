@@ -23,7 +23,7 @@ Rai currently implements two component methods and one ensemble:
    within each evidence family using configured method weights, then combines
    the family estimates using configured family weights.
 
-The dashboard’s headline is the ensemble result. Component estimates, their
+The headline value is the ensemble result. Component estimates, their
 range, weights, assumptions, and source calculations remain visible for audit.
 With the MVP’s single Polymarket evidence family, each distinct available
 method receives equal total weight.
@@ -68,7 +68,8 @@ does not extrapolate past the last deadline.
 - TypeScript
 - `@robino/md` with the Vite import plugin
 - `@mdit/plugin-katex` and KaTeX
-- uico plus a layered `+style.css`
+- `src/client/uico.css`, a copy of [uico](https://uico.robino.dev) with a
+  black-and-white theme, plus a small `+style.css`
 - native `fetch` for Polymarket’s public Gamma and Data APIs
 - Alpha Vantage’s daily equity API for the QQQ benchmark
 - Drizzle ORM and Turso for historical observations
@@ -144,8 +145,8 @@ metadata where numeric valuation data is returned.
 
 ## Routes
 
-- `/` — project overview
-- `/dashboard` — one derived current valuation per company with its component inputs
+- `/` — current estimate for every company
+- `/dashboard` — redirects to `/`
 - `/companies/:name` — derived valuation and company method directory
 - `/companies/:name?method=:method` — a method’s current calculation and audit
 - `/api` — public API directory
@@ -216,15 +217,13 @@ people and do not weight the fit.
 
 ## Polymarket attribution
 
-Rai links every live observation to its Polymarket market and links the provider
-directory to Polymarket’s documentation, terms, and brand page. The displayed
-Polymarket icon is an unmodified official asset. Rai is independent and is not
-affiliated with or endorsed by Polymarket.
+Rai links every live observation to its Polymarket market and links each method
+to Polymarket’s documentation and terms. Rai is independent and is not affiliated
+with or endorsed by Polymarket.
 
 - [Polymarket](https://polymarket.com)
 - [API documentation](https://docs.polymarket.com/api-reference/introduction)
 - [Terms of use](https://polymarket.com/tos)
-- [Brand resources](https://polymarket.com/brand)
 
 ## License
 

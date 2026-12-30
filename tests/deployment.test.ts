@@ -152,16 +152,15 @@ test("valuation chart uses clean lines and a restrained current-value pulse", ()
 	assert.match(chart, /tooltip: \{ show: false \}/);
 });
 
-test("valuation chart inputs use distinct color and line encodings", () => {
+test("valuation chart inputs use distinct shades and line encodings", () => {
 	for (const token of ["series-1", "series-2", "series-3", "series-4"]) {
 		assert.match(chart, new RegExp(`--${token}`));
 	}
 	assert.match(chart, /type: "dashed"/);
 	assert.match(chart, /type: "dotted"/);
 	assert.equal(chart.match(/opacity: 0\.76/g)?.length, 4);
-	assert.match(chart, /lineStyle: \{ color, opacity: 1, width: 2\.75 \}/);
-	assert.match(chart, /width: 2,/);
-	assert.match(chart, /width: 3\.5/);
+	assert.match(chart, /lineStyle: \{ color, opacity: 1, width: 2 \}/);
+	assert.match(chart, /lineStyle: \{ color: accent, width: 2 \}/);
 });
 
 test("the production database uses libSQL's serverless HTTP driver", () => {

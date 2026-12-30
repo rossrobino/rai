@@ -156,11 +156,12 @@ export function render(element: HTMLElement) {
 		{ token: "--series-3", type: [10, 4, 2, 4] },
 		{ token: "--series-4", type: [4, 3] },
 	];
-	const accent = resolve(element, "--accent");
+	const accent = resolve(element, "--foreground");
 	const peer = resolve(element, "--series-1");
 	const market = resolve(element, "--series-2");
 	const muted = resolve(element, "--muted");
 	const line = resolve(element, "--line");
+	const background = resolve(element, "--background");
 	const views = panel.querySelectorAll<HTMLButtonElement>(
 		"[data-history-view]",
 	);
@@ -209,10 +210,16 @@ export function render(element: HTMLElement) {
 				legend: {
 					show: performance || methods.size > 0,
 					top: 8,
+					// Show each line style without a marker.
+					itemStyle: { opacity: 0 },
 					textStyle: { color: muted },
 				},
 				tooltip: {
+					backgroundColor: background,
+					borderColor: line,
+					borderRadius: 2,
 					confine: true,
+					textStyle: { color: accent, fontSize: 12 },
 					extraCssText: compact
 						? "max-width: min(15rem, 72%); white-space: normal;"
 						: undefined,
@@ -253,7 +260,7 @@ export function render(element: HTMLElement) {
 									type: "line",
 									data: rai,
 									emphasis: { disabled: true },
-									lineStyle: { color: accent, width: 3.5 },
+									lineStyle: { color: accent, width: 2 },
 									showSymbol: false,
 									z: 3,
 								},
@@ -265,7 +272,7 @@ export function render(element: HTMLElement) {
 										visible.map((point) => [point.observedAt, point.benchmark]),
 									),
 									emphasis: { disabled: true },
-									lineStyle: { color: peer, type: "dashed", width: 2.25 },
+									lineStyle: { color: peer, type: "dashed", width: 1.5 },
 									showSymbol: false,
 									z: 2,
 								},
@@ -282,7 +289,7 @@ export function render(element: HTMLElement) {
 												lineStyle: {
 													color: market,
 													type: "dotted",
-													width: 2.25,
+													width: 1.5,
 												},
 												showSymbol: false,
 												z: 2,
@@ -296,7 +303,7 @@ export function render(element: HTMLElement) {
 									type: "line",
 									data: rai,
 									emphasis: { disabled: true },
-									lineStyle: { width: 3.5 },
+									lineStyle: { width: 2 },
 									markLine: revision
 										? {
 												data: [{ xAxis: revision.observedAt }],
@@ -338,7 +345,7 @@ export function render(element: HTMLElement) {
 											focus: "none",
 											scale: false,
 											itemStyle: { color, opacity: 1 },
-											lineStyle: { color, opacity: 1, width: 2.75 },
+											lineStyle: { color, opacity: 1, width: 2 },
 										},
 										itemStyle: { color, opacity: 0.76 },
 										lineStyle: {

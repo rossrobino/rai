@@ -8,8 +8,6 @@ export const ProviderSchema = Schema.object({
 	website: Schema.string().url(),
 	docs: Schema.string().url(),
 	terms: Schema.string().url(),
-	brand: Schema.string().url().optional(),
-	asset: Schema.literal("official").optional(),
 	notice: Schema.string().min(1),
 	methods: Schema.array(Schema.string().min(1)),
 });
@@ -24,10 +22,8 @@ const result = Schema.array(ProviderSchema).parse([
 		website: "https://polymarket.com",
 		docs: "https://docs.polymarket.com/api-reference/introduction",
 		terms: "https://polymarket.com/tos",
-		brand: "https://polymarket.com/brand",
-		asset: "official",
 		notice:
-			"The displayed icon is an unmodified official brand asset. Rai is independent and is not affiliated with or endorsed by Polymarket.",
+			"Rai is independent and is not affiliated with or endorsed by Polymarket.",
 		methods: [
 			"current-valuation-ensemble",
 			"prediction-market-ipo",

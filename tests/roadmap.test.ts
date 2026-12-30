@@ -37,7 +37,7 @@ test("the Rai Stone remains a clearly bounded research concept", () => {
 	assert.match(routes, /No Rai Stone exists today\./);
 	assert.match(
 		routes,
-		/not a product announcement, offering, or launch schedule/,
+		/not a\s+product\s+announcement,\s+offering,\s+or\s+launch\s+schedule/,
 	);
 });
 

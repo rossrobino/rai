@@ -54,7 +54,7 @@ $$
 p_i=\frac{q_i}{Q}.
 $$
 
-Rai displays both values and warns when the raw total is materially different from 100%.
+Rai shows both values and the raw total.
 
 ## 4. Separate IPO probability and IPO size
 
