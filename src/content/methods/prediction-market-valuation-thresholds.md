@@ -1,144 +1,89 @@
 ---
-title: Prediction-market valuation threshold curve
-description: A method for converting Polymarket valuation-threshold contracts into a distribution for the maximum qualifying valuation reached by a deadline.
-summary: Turns a set of “at least this high” contracts into a probability distribution for the maximum valuation reached before a deadline.
+title: Prediction-market valuation targets
+description: A method for estimating a company’s current valuation from Polymarket contracts on how far it may rise or fall.
+summary: Finds the current value that best explains the market’s odds of a valuation rising or falling to set levels before a deadline.
 eyebrow: Method 02
 status: Experimental
 order: 2
-updated: August 11, 2026
-readTime: 6 minute read
+updated: December 30, 2026
+readTime: 4 minute read
 ---
 
 ## What this method measures
 
 This method answers:
 
-> Given Polymarket prices for whether a company reaches several valuation thresholds, what is the expected **maximum qualifying valuation reached by the contract deadline**?
+> Given the odds that a company’s valuation will rise or fall to several levels by a deadline, what is it most likely worth **today**?
 
-The active contracts resolve using Polymarket’s NPM Price definition through December 31, 2026. This is a path-dependent maximum. It is not the company’s value today, its value on December 31, or an intrinsic valuation.
+Each contract resolves “Yes” if the valuation reported by Nasdaq Private Market (NPM) touches its target at any time through December 31, 2027. After a listing, public market value counts instead.
 
 <aside class="method-note">
-<strong>Current implementation</strong>
-<p>Rai uses only configured Polymarket “HIGH” contracts. It verifies that each fetched event and market refers to the configured NPM Price claim and deadline before using a quote. Resolved thresholds and contracts without a usable quote are excluded from new company configurations.</p>
+<strong>Changed on December 31, 2026</strong>
+<p>Earlier estimates used only “how high” contracts ending in 2026, with an assumed floor, upper tail, and growth rate. They could not follow a fall in value. Estimates before and after the change are not directly comparable.</p>
 </aside>
 
-## 1. Select one quote for each threshold
+## 1. Select the open targets
 
-For thresholds
+Rai reads every target in the company’s Polymarket event and checks that its rules name Nasdaq Private Market and the deadline. Closed targets were already reached and are left out. New targets are picked up automatically.
 
-$$
-t_1 < t_2 < \cdots < t_n,
-$$
+For each target Rai uses the bid–ask midpoint when the two are at most 10 percentage points apart. Otherwise it uses the last trade, moved inside the current bid and ask if needed, then Polymarket’s Gamma “Yes” price.
 
-contract $i$ estimates the exceedance probability
+## 2. Bound the current value
 
-$$
-q_i \approx P(M \ge t_i),
-$$
-
-where $M$ is the highest qualifying NPM Price observed during the contract window.
-
-Rai selects the displayed bid–ask midpoint when both sides are valid, then the last trade, then Polymarket’s Gamma “Yes” price. The midpoint is a descriptive quote between the displayed bid and ask; it is not represented as an executable price.
-
-The “LOW” contracts are excluded because they describe a different path-dependent event.
-
-## 2. Enforce a coherent curve
-
-Reaching a higher threshold implies reaching every lower threshold, so the probabilities must be non-increasing:
+A target that is still open has not been touched since the market began. The current value $V$ must therefore lie between the nearest open target below, $L$, and the nearest one above, $U$:
 
 $$
-1 \ge s_1 \ge s_2 \ge \cdots \ge s_n \ge 0.
+L < V < U.
 $$
 
-Separate contracts can violate this condition because of spreads, liquidity, or update timing. Rai applies an equal-weight isotonic fit:
+The method is unavailable if either side has no open target.
+
+## 3. Model the chance of touching a target
+
+If the logarithm of the value follows a random walk without drift, the chance of touching target $K$ before the deadline is
 
 $$
-\underset{s_1,\ldots,s_n}{\operatorname{minimize}}
-\quad \sum_{i=1}^{n}(s_i-q_i)^2
-\quad
-\text{subject to }s_i \ge s_{i+1}.
+P(K \mid V, s) = 2\,\Phi\!\left(-\frac{\lvert\ln(K/V)\rvert}{s}\right),
 $$
 
-The fit changes prices only when required to restore logical ordering. Any visible adjustment is retained in the audit table and produces a warning.
+where $\Phi$ is the standard normal distribution function and $s$ is the size of the expected movement by the deadline. Rises and falls have separate movement sizes, because markets often expect one to be larger than the other.
 
-Trading-wallet counts are shown as liquidity context only. They do not affect the fit because wallets are not verified people, can be controlled by the same participant, and are not a calibrated measure of forecast precision.
+## 4. Score every possible value
 
-## 3. Convert exceedance probabilities into bands
-
-The threshold events overlap, so adding them would double-count. With a configured lower floor $f<t_1$, Rai differences adjacent fitted probabilities:
+Rai scores evenly spaced values between $L$ and $U$, on a logarithmic scale, against the quotes $q_i$:
 
 $$
-\begin{aligned}
-p_0 &= 1-s_1,\\
-p_i &= s_i-s_{i+1} && \text{for }i=1,\ldots,n-1,\\
-p_n &= s_n.
-\end{aligned}
+w(V) = \prod_{\text{side}} \sum_{s} \exp\!\left(-\frac{1}{2}\sum_{i}\left(\frac{P(K_i \mid V, s)-q_i}{h_i}\right)^2\right).
 $$
 
-The resulting exclusive bands span $[f,t_1)$ through the open upper band $[t_n,\infty)$. Their probabilities are nonnegative and sum to one.
+Here $h_i$ is half the bid–ask spread, with a minimum of 5 percentage points, so a wide quote counts for less.
 
-## 4. Assign representative values
-
-Each closed band uses its arithmetic midpoint:
+The estimate is the weighted average of those values:
 
 $$
-v_i=\frac{\text{lower}_i+\text{upper}_i}{2}.
+\hat V = \frac{\sum_V w(V)\,V}{\sum_V w(V)}.
 $$
 
-The lower floor and open upper-tail representative are explicit analyst assumptions because the contracts do not identify them. Every assignment records a date, source URL, rationale, and sensitivity range for these inputs.
+Rai also shows the range that holds the middle 80% of the weight. It describes how well the quotes pin down the value within this model. It is not a confidence interval.
 
-The primary output is:
+## Limitations
 
-$$
-E[M]=\sum_{i=0}^{n}p_iv_i.
-$$
+- Many of these markets are new and thinly traded, so a small trade can move the estimate.
+- The random-walk model ignores sudden jumps, such as a new funding round.
+- When the nearest targets are far apart, the estimate leans toward the middle of the gap.
+- NPM’s reported valuation can differ from a funding-round or IPO valuation.
+- Contracts may share traders, information, and errors.
+- The method does not use revenue, margins, dilution, or financing terms.
 
-## 5. Optional current-equivalent scenario
+## Data provenance
 
-The contract curve does not identify current value. Rai separately shows what the deadline maximum would equal today under an assumed annual valuation-path rate $g$:
-
-$$
-V_0^{\text{scenario}}=\frac{E[M]}{(1+g)^T}.
-$$
-
-This is labeled a scenario rather than a second market estimate. It should not be averaged with the IPO-ladder result: the threshold method measures a maximum NPM Price over a window, while the IPO ladder measures first-day public market capitalization based on outstanding shares.
-
-## Data provenance and freshness
-
-For every contract Rai retains:
-
-- source event, market identifier, question, and URL;
-- bid, ask, last trade, selected quote, volume, and liquidity;
-- Polymarket’s record update time;
-- Rai’s fetch time;
-- the raw and fitted probabilities.
-
-The two timestamps have different meanings. Provider update time describes Polymarket’s record; fetch time records when Rai observed it. API requests use an eight-second timeout and a short in-memory cache to limit provider traffic. A server restart clears the cache. The daily history stores the resulting current-equivalent method input, but not a complete immutable copy of every raw contract quote.
-
-Each company-method page provides a versioned JSON export containing the configured method, source observations, assumptions, fetch time, and calculated output. Saving that response preserves the inputs for one run.
-
-## Sensitivity and limitations
-
-The displayed sensitivity range is not a confidence interval. It shows how the expected maximum changes when the unquoted lower and upper tails change.
-
-Other limitations include:
-
-- prediction-market prices can be thin, stale, wide, or temporarily distorted;
-- NPM Price is defined by the source rules and can mix qualifying private and public valuation events;
-- a temporary threshold crossing counts even if valuation later falls;
-- the open tails are analyst assumptions;
-- contracts may share traders, information, and errors;
-- the method does not use revenue, margins, dilution, financing terms, or operating risk.
+For every contract Rai retains the source question and URL, bid, ask, last trade, selected quote, volume, liquidity, Polymarket’s update time, and Rai’s fetch time. Wallet counts are shown as context only. Each company-method page links to a JSON export with these observations and the calculated output.
 
 ## Reproduction checklist
 
 1. Fetch the configured Polymarket event by exact slug.
-2. Verify the NPM Price definition and deadline in the source rules.
-3. Match each configured threshold by exact market title.
-4. Select midpoint, last trade, or Gamma “Yes” price in that order.
-5. Sort thresholds and apply the equal-weight non-increasing isotonic fit.
-6. Difference the fitted curve into exclusive bands.
-7. Apply the dated lower-floor and upper-tail assumptions.
-8. Preserve source URLs, provider and fetch timestamps, raw data, fitted values, assumptions, and warnings.
-
-The implementation rejects missing contracts, malformed quotes, duplicate thresholds, incompatible source rules, a lower floor above the first threshold, or an upper-tail value below the final threshold.
+2. Verify the Nasdaq Private Market definition and deadline in the event and market rules.
+3. Keep open markets titled with a rise or fall target.
+4. Select a tight midpoint, then the last trade, then the Gamma “Yes” price.
+5. Score 61 values between the nearest targets, using 48 movement sizes from 0.02 to 3 for each side.
+6. Report the weighted average and the middle 80% of the weight.

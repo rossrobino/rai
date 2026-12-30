@@ -5,7 +5,7 @@ summary: Normalizes method influence within each evidence family, then combines 
 eyebrow: Method 03
 status: Active
 order: 3
-updated: August 11, 2026
+updated: December 30, 2026
 readTime: 5 minute read
 ---
 
@@ -17,18 +17,18 @@ This method answers:
 
 The result is a model-derived estimate, not a directly traded price or an appraisal. Every input must first be converted to a current-equivalent value by its own documented method.
 
-For the MVP, the component inputs come from Polymarket. The IPO ladder produces an IPO-cap current equivalent. The valuation threshold curve produces a deadline-peak current equivalent using its stated growth-rate bridge.
+For the MVP, the component inputs come from Polymarket. The IPO ladder produces an IPO-cap current equivalent. The valuation-targets method estimates the current value directly.
 
 <aside class="method-note">
 <strong>Current implementation</strong>
-<p>All active inputs belong to one prediction-market evidence family. Distinct valuation methods receive equal total weight. When Polymarket provides more than one closely related IPO ladder for the same company, Rai splits the IPO method’s weight across those ladders so additional contract coverage does not give IPO evidence more influence than the independent threshold curve.</p>
+<p>All active inputs belong to one prediction-market evidence family. Distinct valuation methods receive equal total weight.</p>
 </aside>
 
 ## 1. Produce comparable inputs
 
 Let $x_m$ be the current-equivalent estimate from method $m$.
 
-The ensemble does not combine the threshold method’s future maximum directly with the IPO method. It uses the threshold method’s current-equivalent bridge so both inputs refer to the calculation date.
+The IPO method discounts a future capitalization to today. The valuation-targets method already estimates today’s value, so both inputs refer to the calculation date.
 
 This does not make their capitalization definitions identical. It makes the time target comparable enough to construct an explicit model estimate, with the remaining measurement difference treated as model uncertainty.
 
@@ -94,7 +94,7 @@ It is not a financing price, an ownership transaction, intrinsic value, or inves
 
 - The active methods can share market participants and narrative information, so they are not statistically independent.
 - Equal total method weights are a transparent MVP rule, not an empirically calibrated claim of equal forecasting accuracy.
-- The threshold current-equivalent input depends on an explicit growth-rate bridge.
-- IPO capitalization and provider-defined NPM Price do not use identical capitalization definitions.
-- Open-ended outcome brackets and valuation tails require representative-value assumptions.
+- The valuation-targets input depends on a random-walk model of how valuations move.
+- IPO capitalization and the valuation reported by Nasdaq Private Market do not use identical capitalization definitions.
+- Open-ended IPO outcome brackets require representative-value assumptions.
 - A weighted mean can look precise even when the component models disagree; the input range should always be read with the headline.

@@ -15,9 +15,9 @@ Rai currently implements two component methods and one ensemble:
    from mutually exclusive first-day public market-cap outcomes. The future IPO
    branch is discounted; the no-IPO branch uses a dated current private scenario and
    is not discounted again.
-2. **Valuation threshold curve** — estimates the maximum qualifying NPM Price
-   reached by a contract deadline, then applies an explicit growth bridge to
-   derive a deadline-peak current equivalent.
+2. **Valuation targets** — finds the current value that best explains the odds
+   of a company’s valuation rising or falling to set levels by a deadline. Open
+   targets are discovered from the configured event.
 3. **Rai current valuation ensemble** — averages current-equivalent methods
    within each evidence family using configured method weights, then combines
    the family estimates using configured family weights.
@@ -25,8 +25,15 @@ Rai currently implements two component methods and one ensemble:
 The dashboard’s headline is the ensemble result. Component estimates, their
 range, weights, assumptions, and source calculations remain visible for audit.
 With the MVP’s single Polymarket evidence family, each distinct available
-method receives equal total weight. Closely related ladders split one method’s
-allocation rather than gaining extra influence from additional contracts.
+method receives equal total weight.
+
+Companies Rai no longer estimates, because they went public or have no open
+market, move to `archivedCompanies` in `src/server/companies.ts`. Their page and
+recorded history stay available.
+
+When a change to the methods makes new values incomparable with old ones, set
+`methodRevision` in `src/server/history.ts` to the first US Eastern day recorded
+with the new methods. Changes are not measured across that date.
 
 Separately, the releases page estimates when each major AI lab will ship its
 next models. It discovers open Polymarket “released by” events through the
@@ -180,16 +187,17 @@ and `npm run db:migrate` to apply pending migrations.
 
 For a binary “Yes” contract, Rai uses:
 
-1. displayed best-bid/best-ask midpoint;
-2. last trade;
+1. displayed best-bid/best-ask midpoint, when they are at most 10 percentage
+   points apart;
+2. last trade, moved inside the current bid and ask if needed;
 3. Gamma outcome price.
 
 The “Yes” value is found by outcome label, not array position. The fetch layer
 also validates event slugs, exact configured titles, bid/ask ordering, and the
-NPM Price/deadline semantics of threshold contracts.
+Nasdaq Private Market and deadline terms of valuation targets.
 
 Wallet counts are diagnostic liquidity context only. They are not treated as
-people and do not weight the threshold fit.
+people and do not weight the fit.
 
 ## Polymarket attribution
 

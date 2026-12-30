@@ -2,7 +2,11 @@ import type {
 	PredictionIpoMethod,
 	PredictionThresholdMethod,
 } from "@/server/company-schema";
-import type { Outcome, ThresholdObservation } from "@/server/model";
+import {
+	formatMoney,
+	type Outcome,
+	type ThresholdObservation,
+} from "@/server/model";
 import {
 	labs,
 	releaseDeadline,
@@ -165,12 +169,14 @@ function quote(market: Record<string, unknown>, label: string) {
 		(outcome) => outcome.toLocaleLowerCase("en-US") === "yes",
 	);
 	const fallback = yes >= 0 ? (prices[yes] ?? null) : null;
-	const rawProbability =
-		bid != null && ask != null
-			? (bid + ask) / 2
-			: lastTrade != null
-				? lastTrade
-				: fallback;
+	// The midpoint of a wide or one-sided quote is mostly noise. The last trade
+	// is used instead, moved inside the current quote if the market has left it.
+	const midpoint = bid != null && ask != null ? (bid + ask) / 2 : null;
+	const wide = bid == null || ask == null || ask - bid > 0.1 + 1e-9;
+	const traded = wide && lastTrade != null;
+	const rawProbability = traded
+		? Math.min(ask ?? 1, Math.max(bid ?? 0, lastTrade))
+		: (midpoint ?? fallback);
 	if (rawProbability == null || rawProbability < 0 || rawProbability > 1) {
 		throw new Error(`No valid probability for ${label}.`);
 	}
@@ -180,12 +186,11 @@ function quote(market: Record<string, unknown>, label: string) {
 		ask,
 		lastTrade,
 		rawProbability,
-		selectedMethod:
-			bid != null && ask != null
+		selectedMethod: traded
+			? "Last trade"
+			: midpoint != null
 				? "Displayed bid–ask midpoint"
-				: lastTrade != null
-					? "Last trade"
-					: "Gamma Yes price",
+				: "Gamma Yes price",
 		sourceUpdatedAt: optionalText(market.updatedAt),
 	};
 }
@@ -240,78 +245,78 @@ export async function fetchCompanyMarkets(method: PredictionIpoMethod) {
 	return outcomes.sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
-/** Fetches one semantically declared Polymarket threshold curve. */
+/** Reads "↑$1.25T" as an upward target of 1,250,000 (millions of USD). */
+function parseTarget(title: unknown) {
+	const match =
+		typeof title === "string"
+			? /^([↑↓])\s*\$([\d.]+)([BT])$/.exec(title.trim())
+			: null;
+	if (!match) return null;
+	return {
+		direction: match[1] === "↑" ? ("up" as const) : ("down" as const),
+		value: Number(match[2]) * (match[3] === "T" ? 1_000_000 : 1_000),
+	};
+}
+
+/** Fetches every valuation target that is still open in the configured event. */
 export async function fetchThresholdMarkets(
 	method: PredictionThresholdMethod,
 	participants = true,
 ) {
 	const { fetchedAt, values } = await fetchEvents(method.data.events);
-	const rules = values.find(
-		(event) => event.url === method.data.claim.rulesUrl,
-	);
-	if (
-		!rules ||
-		!rules.description.includes("NPM Price") ||
-		!includesDate(rules.description, method.data.claim.deadline)
-	) {
+	const event = values[0];
+	if (!event) throw new Error("Missing configured Polymarket event.");
+	const matches = (rules: string) =>
+		rules.includes("Nasdaq Private Market") &&
+		includesDate(rules, method.data.deadline);
+	if (!matches(event.description)) {
 		throw new Error(
-			"Polymarket threshold rules no longer match the configured canonical claim.",
+			"Polymarket valuation rules no longer match the configured claim.",
 		);
 	}
 
-	const thresholds: ThresholdObservation[] = await Promise.all(
-		method.data.thresholds.map(async (mapping) => {
-			const event = values.find((value) => value.id === mapping.event);
-			const market = event?.markets.find(
-				(value) =>
-					isRecord(value) &&
-					typeof value.groupItemTitle === "string" &&
-					value.groupItemTitle === mapping.sourceTitle,
-			);
-			if (!event || !isRecord(market)) {
-				throw new Error(
-					`Missing expected Polymarket threshold: ${mapping.label}.`,
-				);
-			}
-			const description = text(market.description, "market rules");
-			if (
-				!description.includes("NPM Price") ||
-				!includesDate(description, method.data.claim.deadline)
-			) {
-				throw new Error(
-					`Polymarket rules changed for threshold ${mapping.label}.`,
-				);
-			}
+	return Promise.all(
+		event.markets.flatMap((market) => {
+			// A closed target was already reached, so it no longer has a live price.
+			if (!isRecord(market) || market.closed === true) return [];
+			const target = parseTarget(market.groupItemTitle);
+			if (!target) return [];
 
-			const selected = quote(market, mapping.label);
-			const slug = text(market.slug, "market slug");
-			const conditionId = text(market.conditionId, "condition ID");
-			return {
-				key: mapping.key,
-				label: mapping.label,
-				value: mapping.value,
-				provider: method.data.provider,
-				rawProbability: selected.rawProbability,
-				sourceEvent: event.title,
-				sourceMarket: slug,
-				sourceQuestion: text(market.question, "market question"),
-				selectedMethod: selected.selectedMethod,
-				bid: selected.bid,
-				ask: selected.ask,
-				lastTrade: selected.lastTrade,
-				volume: number(market.volume),
-				liquidity: number(market.liquidity),
-				participants: participants
-					? await fetchParticipants(conditionId).catch(() => null)
-					: null,
-				sourceUrl: `${event.url}/${slug}`,
-				sourceUpdatedAt: selected.sourceUpdatedAt ?? event.updatedAt,
-				fetchedAt,
-				sortOrder: mapping.sortOrder,
-			};
+			return [
+				(async (): Promise<ThresholdObservation> => {
+					const label = `${target.direction === "up" ? "Rises to" : "Falls to"} ${formatMoney(target.value)}`;
+					if (!matches(text(market.description, "market rules"))) {
+						throw new Error(`Polymarket rules changed for target: ${label}.`);
+					}
+					const selected = quote(market, label);
+					const slug = text(market.slug, "market slug");
+					const conditionId = text(market.conditionId, "condition ID");
+					return {
+						key: `${target.direction}-${target.value}`,
+						label,
+						...target,
+						provider: method.data.provider,
+						rawProbability: selected.rawProbability,
+						sourceEvent: event.title,
+						sourceMarket: slug,
+						sourceQuestion: text(market.question, "market question"),
+						selectedMethod: selected.selectedMethod,
+						bid: selected.bid,
+						ask: selected.ask,
+						lastTrade: selected.lastTrade,
+						volume: number(market.volume),
+						liquidity: number(market.liquidity),
+						participants: participants
+							? await fetchParticipants(conditionId).catch(() => null)
+							: null,
+						sourceUrl: `${event.url}/${slug}`,
+						sourceUpdatedAt: selected.sourceUpdatedAt ?? event.updatedAt,
+						fetchedAt,
+					};
+				})(),
+			];
 		}),
 	);
-	return thresholds.sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
 function parseRelease(event: unknown): ReleaseMarket | null {

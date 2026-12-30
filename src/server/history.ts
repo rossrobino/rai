@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, ne } from "drizzle-orm";
 import type { MarketPrice } from "@/server/alpha-vantage";
 import { getDatabase } from "@/server/db";
 import {
@@ -7,6 +7,12 @@ import {
 	valuationRuns,
 	valuationSnapshots,
 } from "@/server/db/schema";
+
+/**
+ * First US Eastern day recorded with the current methods. Values on either side
+ * are not comparable, so changes are never measured across this date.
+ */
+export const methodRevision = "2026-12-31";
 
 export type ValuationObservation = {
 	companyId: string;
@@ -30,6 +36,8 @@ export type ValuationObservation = {
 export type ValuationHistoryPoint = {
 	id: string;
 	observedAt: string;
+	/** Whether this is the first point after the methods changed. */
+	revised: boolean;
 	value: number;
 	benchmark: number | null;
 	qqq: number | null;
@@ -48,6 +56,7 @@ export type ValuationHistoryPoint = {
 
 type PeerRun = {
 	observedAt: string;
+	revised?: boolean;
 	values: { companyId: string; value: number }[];
 };
 
@@ -86,6 +95,13 @@ export function peerIndex(runs: PeerRun[]) {
 				companies: current.size,
 			};
 		}
+		if (run.revised && current.size > 0) {
+			return {
+				observedAt: run.observedAt,
+				value: level,
+				companies: current.size,
+			};
+		}
 
 		const previous = new Map(
 			(runs[i - 1]?.values ?? [])
@@ -108,6 +124,18 @@ export function peerIndex(runs: PeerRun[]) {
 			companies: changes.length,
 		};
 	});
+}
+
+/** Keeps the points recorded since the methods last changed. */
+export function sinceRevision<Point extends { revised: boolean }>(
+	points: Point[],
+) {
+	return points.slice(
+		Math.max(
+			0,
+			points.findLastIndex(({ revised }) => revised),
+		),
+	);
 }
 
 /** Calculates annualized realized volatility from up to 30 daily valuation changes. */
@@ -237,7 +265,7 @@ export async function recordMarketPrices(
 	return { inserted: inserted.length };
 }
 
-/** Returns the latest stored valuation from an earlier US Eastern calendar day. */
+/** Returns the latest comparable valuation from an earlier US Eastern day. */
 export async function getPreviousValuation(
 	companyId: string,
 	before = new Date(),
@@ -255,6 +283,7 @@ export async function getPreviousValuation(
 				and(
 					eq(valuationSnapshots.companyId, companyId),
 					lt(valuationRuns.bucket, easternDay.format(before)),
+					gte(valuationRuns.bucket, methodRevision),
 				),
 			)
 			.orderBy(desc(valuationRuns.bucket))
@@ -332,9 +361,15 @@ export async function getValuationHistory(
 	const grouped = Map.groupBy(inputs, (input) => input.snapshotId);
 	const companies = Map.groupBy(peers, (peer) => peer.runId);
 	const ordered = snapshots.reverse();
+	const revised = ordered.map(
+		({ bucket }, i) =>
+			bucket >= methodRevision &&
+			(ordered[i - 1]?.bucket ?? methodRevision) < methodRevision,
+	);
 	const benchmark = peerIndex(
-		ordered.map((snapshot) => ({
+		ordered.map((snapshot, i) => ({
 			observedAt: snapshot.observedAt.toISOString(),
+			revised: revised[i],
 			values: companies.get(snapshot.runId) ?? [],
 		})),
 	);
@@ -346,6 +381,7 @@ export async function getValuationHistory(
 	return ordered.map((snapshot, i): ValuationHistoryPoint => ({
 		id: snapshot.id,
 		observedAt: snapshot.observedAt.toISOString(),
+		revised: revised[i] ?? false,
 		value: snapshot.value,
 		benchmark: benchmark[i]?.value ?? null,
 		qqq: qqq[i] ?? null,

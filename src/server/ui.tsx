@@ -279,7 +279,7 @@ export function AssumptionList(props: { assumptions: Assumptions }) {
 			</div>
 			<div>
 				<dt>Probability method</dt>
-				<dd>Bid–ask midpoint, then last trade</dd>
+				<dd>Tight bid–ask midpoint, then last trade</dd>
 			</div>
 		</dl>
 	);

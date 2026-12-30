@@ -45,26 +45,12 @@ export interface Outcome {
 	sortOrder: number;
 }
 
-export interface ThresholdAssumptions {
-	growthRate: number;
-	expectedDate: string;
-	floorValue: number;
-	upperValue: number;
-	provenance: AssumptionProvenance;
-	uncertainty: {
-		growthRateLow: number;
-		growthRateHigh: number;
-		floorValueLow: number;
-		floorValueHigh: number;
-		upperValueLow: number;
-		upperValueHigh: number;
-	};
-}
-
 export interface ThresholdObservation {
 	key: string;
 	label: string;
 	value: number;
+	/** Whether the valuation must rise or fall to reach this value. */
+	direction: "up" | "down";
 	provider: "polymarket";
 	rawProbability: number;
 	sourceEvent: string;
@@ -80,7 +66,6 @@ export interface ThresholdObservation {
 	sourceUrl: string;
 	sourceUpdatedAt: string | null;
 	fetchedAt: string;
-	sortOrder: number;
 }
 
 export interface ValuationInput {
@@ -334,137 +319,135 @@ export function monotone(values: number[]) {
 	return adjusted;
 }
 
-/** Converts cumulative thresholds into a maximum-by-deadline distribution. */
-export function calculateThresholds(
-	thresholds: ThresholdObservation[],
-	assumptions: ThresholdAssumptions,
-	calculatedAt = new Date(),
-) {
-	if (!Number.isFinite(assumptions.growthRate) || assumptions.growthRate < 0) {
-		throw new Error("The deadline-peak scenario rate must be nonnegative.");
-	}
+/** Standard normal distribution function (Abramowitz and Stegun 26.2.17). */
+function normal(x: number) {
+	const t = 1 / (1 + 0.2316419 * Math.abs(x));
+	const tail =
+		0.3989422804 *
+		Math.exp((-x * x) / 2) *
+		t *
+		(0.31938153 +
+			t *
+				(-0.356563782 +
+					t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+	return x > 0 ? 1 - tail : tail;
+}
 
-	const expected = new Date(`${assumptions.expectedDate}T12:00:00Z`);
-	if (!Number.isFinite(expected.getTime()) || expected <= calculatedAt) {
-		throw new Error("The expected valuation date must be in the future.");
-	}
+/** Evenly spaced values on a logarithmic scale, including both ends. */
+function logSpace(from: number, to: number, count: number) {
+	return Array.from(
+		{ length: count },
+		(_, i) => from * (to / from) ** (i / (count - 1)),
+	);
+}
 
+/**
+ * Estimates a current valuation from open "rises to" and "falls to" contracts.
+ *
+ * A target that has not been reached bounds the current value, which must lie
+ * between the nearest one below and the nearest one above. Every value in that
+ * range is weighted by how well it explains the quotes, using the chance that a
+ * random walk touches each target. Each side has its own movement size.
+ */
+export function calculateThresholds(thresholds: ThresholdObservation[]) {
+	if (
+		thresholds.some(
+			({ value, rawProbability }) =>
+				!(value > 0 && rawProbability >= 0 && rawProbability <= 1),
+		)
+	) {
+		throw new Error("Valuation targets must have valid values and quotes.");
+	}
 	const ordered = [...thresholds].sort((a, b) => a.value - b.value);
-	if (
-		ordered.length < 2 ||
-		assumptions.floorValue >= (ordered[0]?.value ?? 0) ||
-		assumptions.upperValue < (ordered.at(-1)?.value ?? 0)
-	) {
-		throw new Error("Thresholds and open-tail assumptions are inconsistent.");
-	}
-	for (let i = 0; i < ordered.length; i += 1) {
-		const threshold = ordered[i];
-		if (
-			!threshold ||
-			!Number.isFinite(threshold.rawProbability) ||
-			threshold.rawProbability < 0 ||
-			threshold.rawProbability > 1 ||
-			(i > 0 && threshold.value <= (ordered[i - 1]?.value ?? 0))
-		) {
-			throw new Error("Valuation thresholds must be unique and valid.");
-		}
+	const below = ordered.filter(({ direction }) => direction === "down");
+	const above = ordered.filter(({ direction }) => direction === "up");
+	const lower = below.at(-1)?.value;
+	const upper = above[0]?.value;
+	if (lower == null || upper == null || lower >= upper) {
+		throw new Error(
+			"Expected open valuation targets on both sides of the current value.",
+		);
 	}
 
-	const adjusted = monotone(
-		ordered.map((threshold) => threshold.rawProbability),
-	);
-	const fitted = ordered.map((threshold, i) => ({
-		...threshold,
-		adjustedProbability: adjusted[i] ?? 0,
+	const movements = logSpace(0.02, 3, 48);
+	const touch = (target: number, value: number, movement: number) =>
+		2 * normal(-Math.abs(Math.log(target / value)) / movement);
+	// Half the bid-ask spread, so a wide quote says little about the value.
+	const noise = (threshold: ThresholdObservation) =>
+		Math.max(((threshold.ask ?? 1) - (threshold.bid ?? 0)) / 2, 0.05);
+	const scores = (side: ThresholdObservation[], value: number) =>
+		movements.map((movement) =>
+			side.reduce(
+				(sum, threshold) =>
+					sum -
+					((touch(threshold.value, value, movement) -
+						threshold.rawProbability) /
+						noise(threshold)) **
+						2 /
+						2,
+				0,
+			),
+		);
+
+	const candidates = logSpace(lower, upper, 61).map((value) => ({
+		value,
+		down: scores(below, value),
+		up: scores(above, value),
 	}));
-	const bands = Array.from({ length: fitted.length + 1 }, (_, i) => {
-		const lower =
-			i === 0
-				? assumptions.floorValue
-				: (fitted[i - 1]?.value ?? assumptions.floorValue);
-		const upper = fitted[i]?.value ?? null;
-		const probability =
-			i === 0
-				? 1 - (fitted[0]?.adjustedProbability ?? 0)
-				: i === fitted.length
-					? (fitted.at(-1)?.adjustedProbability ?? 0)
-					: (fitted[i - 1]?.adjustedProbability ?? 0) -
-						(fitted[i]?.adjustedProbability ?? 0);
-		const representativeValue =
-			upper == null ? assumptions.upperValue : (lower + upper) / 2;
-
-		return {
-			key: upper == null ? `over-${lower}` : `${lower}-${upper}`,
-			label:
-				upper == null
-					? `${formatMoney(lower)} or higher`
-					: `${formatMoney(lower)}–${formatMoney(upper)}`,
-			lower,
-			upper,
-			probability,
-			representativeValue,
-			contribution: probability * representativeValue,
+	const best = {
+		down: Math.max(...candidates.flatMap(({ down }) => down)),
+		up: Math.max(...candidates.flatMap(({ up }) => up)),
+	};
+	const weighted = candidates.map(({ value, down, up }) => {
+		const weights = {
+			down: down.map((score) => Math.exp(score - best.down)),
+			up: up.map((score) => Math.exp(score - best.up)),
 		};
+		const total = {
+			down: weights.down.reduce((sum, weight) => sum + weight, 0),
+			up: weights.up.reduce((sum, weight) => sum + weight, 0),
+		};
+		return { value, weights, total, weight: total.down * total.up };
 	});
-	const expectedPeakValue = bands.reduce(
-		(sum, band) => sum + band.contribution,
-		0,
-	);
-	const years =
-		(expected.getTime() - calculatedAt.getTime()) /
-		(365.2425 * 24 * 60 * 60 * 1000);
-	const deadlinePeakCurrentEquivalent =
-		expectedPeakValue / Math.pow(1 + assumptions.growthRate, years);
-	const warnings: string[] = [];
+	const total = weighted.reduce((sum, { weight }) => sum + weight, 0);
+	if (!(total > 0)) {
+		throw new Error("No current value is consistent with both sets of quotes.");
+	}
 
-	if (
-		fitted.some(
-			(threshold) =>
-				Math.abs(threshold.rawProbability - threshold.adjustedProbability) >
-				0.001,
-		)
-	) {
-		warnings.push(
-			"Threshold prices were adjusted to enforce a non-increasing exceedance curve.",
-		);
-	}
-	if (
-		fitted.some(
-			(threshold) =>
-				threshold.bid != null &&
-				threshold.ask != null &&
-				threshold.ask - threshold.bid > 0.1,
-		)
-	) {
-		warnings.push(
-			"At least one market has a bid–ask spread above 10 percentage points.",
-		);
-	}
-	if ((fitted.at(-1)?.adjustedProbability ?? 0) > 0.1) {
-		warnings.push(
-			"The open upper tail carries more than 10% probability, making its representative value material.",
-		);
-	}
-	if (
-		fitted.some(
-			(threshold) =>
-				threshold.sourceUpdatedAt != null &&
-				calculatedAt.getTime() - new Date(threshold.sourceUpdatedAt).getTime() >
-					24 * 60 * 60 * 1000,
-		)
-	) {
-		warnings.push(
-			"At least one provider record was last updated more than 24 hours ago.",
-		);
-	}
+	const quantile = (share: number) => {
+		let sum = 0;
+		for (const { value, weight } of weighted) {
+			sum += weight / total;
+			if (sum >= share) return value;
+		}
+		return upper;
+	};
 
 	return {
-		thresholds: fitted,
-		bands,
-		expectedPeakValue,
-		deadlinePeakCurrentEquivalent,
-		years,
-		warnings,
+		value:
+			weighted.reduce((sum, { value, weight }) => sum + value * weight, 0) /
+			total,
+		low: quantile(0.1),
+		high: quantile(0.9),
+		lower,
+		upper,
+		thresholds: ordered.map((threshold) => ({
+			...threshold,
+			fittedProbability:
+				weighted.reduce((sum, candidate) => {
+					const side = threshold.direction;
+					if (candidate.weight === 0) return sum;
+					const mean =
+						candidate.weights[side].reduce(
+							(sum, weight, i) =>
+								sum +
+								weight *
+									touch(threshold.value, candidate.value, movements[i] ?? 1),
+							0,
+						) / candidate.total[side];
+					return sum + mean * candidate.weight;
+				}, 0) / total,
+		})),
 	};
 }
 

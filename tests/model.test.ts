@@ -9,7 +9,6 @@ import {
 	formatPercentChange,
 	type Assumptions,
 	type Outcome,
-	type ThresholdAssumptions,
 	type ThresholdObservation,
 } from "../src/server/model";
 
@@ -32,22 +31,6 @@ const defaults: Assumptions = {
 		discountRateHigh: 0.12,
 		noIpoValueLow: 800_000,
 		noIpoValueHigh: 1_100_000,
-	},
-};
-
-const thresholdDefaults: ThresholdAssumptions = {
-	growthRate: 0.1,
-	expectedDate: "2027-01-01",
-	floorValue: 100,
-	upperValue: 400,
-	provenance,
-	uncertainty: {
-		growthRateLow: 0.05,
-		growthRateHigh: 0.15,
-		floorValueLow: 50,
-		floorValueHigh: 150,
-		upperValueLow: 350,
-		upperValueHigh: 450,
 	},
 };
 
@@ -82,21 +65,24 @@ function outcome(
 }
 
 function threshold(
+	direction: "up" | "down",
 	value: number,
 	rawProbability: number,
+	spread = 0.02,
 ): ThresholdObservation {
 	return {
-		key: `over-${value}`,
-		label: `Over ${value}`,
+		key: `${direction}-${value}`,
+		label: `${direction} ${value}`,
+		direction,
 		value,
 		provider: "polymarket",
 		rawProbability,
 		sourceEvent: "fixture",
-		sourceMarket: `over-${value}`,
-		sourceQuestion: `Will it exceed ${value}?`,
+		sourceMarket: `${direction}-${value}`,
+		sourceQuestion: `Will it reach ${value}?`,
 		selectedMethod: "fixture",
-		bid: null,
-		ask: null,
+		bid: Math.max(0, rawProbability - spread / 2),
+		ask: Math.min(1, rawProbability + spread / 2),
 		lastTrade: rawProbability,
 		volume: null,
 		liquidity: null,
@@ -104,7 +90,6 @@ function threshold(
 		sourceUrl: "https://example.com",
 		sourceUpdatedAt: "2026-01-01T00:00:00Z",
 		fetchedAt: "2026-01-01T00:00:01Z",
-		sortOrder: 1,
 	};
 }
 
@@ -173,38 +158,70 @@ test("rejects invalid probabilities and past dates", () => {
 	);
 });
 
-test("differences cumulative thresholds into exclusive peak bands", () => {
-	const result = calculateThresholds(
-		[threshold(200, 0.8), threshold(300, 0.5)],
-		{ ...thresholdDefaults, growthRate: 0 },
-		new Date("2026-01-01T12:00:00Z"),
-	);
+// Chances of touching each target from a value of 100 when the log of the value
+// has a standard deviation of 0.3 at the deadline.
+const targets = [
+	threshold("down", 70, 0.2345),
+	threshold("down", 80, 0.457),
+	threshold("down", 90, 0.7254),
+	threshold("up", 110, 0.7507),
+	threshold("up", 130, 0.3818),
+	threshold("up", 150, 0.1765),
+];
 
-	for (const [i, probability] of [0.2, 0.3, 0.5].entries()) {
-		assert.ok(
-			Math.abs((result.bands[i]?.probability ?? 0) - probability) < 1e-12,
-		);
+test("recovers the current value from targets on both sides", () => {
+	const result = calculateThresholds(targets);
+
+	assert.ok(Math.abs(result.value - 100) < 1, String(result.value));
+	assert.ok(result.low <= result.value && result.value <= result.high);
+	assert.equal(result.lower, 90);
+	assert.equal(result.upper, 110);
+	for (const { rawProbability, fittedProbability } of result.thresholds) {
+		assert.ok(Math.abs(rawProbability - fittedProbability) < 0.05);
 	}
-	assert.equal(result.expectedPeakValue, 305);
-	assert.equal(result.deadlinePeakCurrentEquivalent, 305);
 });
 
-test("uses an equal-weight fit for inverted threshold prices", () => {
-	const result = calculateThresholds(
-		[threshold(200, 0.4), threshold(300, 0.6)],
-		thresholdDefaults,
-		new Date("2026-01-01T12:00:00Z"),
-	);
+test("follows a fall in value", () => {
+	const lower = calculateThresholds([
+		threshold("down", 70, 0.4),
+		threshold("down", 80, 0.65),
+		threshold("down", 90, 0.95),
+		threshold("up", 110, 0.55),
+		threshold("up", 130, 0.25),
+	]);
 
-	assert.deepEqual(
-		result.thresholds.map((value) => value.adjustedProbability),
-		[0.5, 0.5],
+	assert.ok(lower.value < calculateThresholds(targets).value - 3);
+	assert.ok(lower.value > 90);
+});
+
+test("wide quotes move the value less than tight ones", () => {
+	const change = (spread: number) =>
+		Math.abs(
+			calculateThresholds([
+				...targets.filter(({ value }) => value !== 110),
+				threshold("up", 110, 0.35, spread),
+			]).value - calculateThresholds(targets).value,
+		);
+
+	assert.ok(change(0.6) < change(0.02));
+});
+
+test("requires open, consistent targets on both sides", () => {
+	assert.throws(() => calculateThresholds([]));
+	assert.throws(() =>
+		calculateThresholds(targets.filter(({ direction }) => direction === "up")),
 	);
-	assert.equal(result.bands[1]?.probability, 0);
-	assert.ok(
-		result.warnings.some((warning) =>
-			warning.startsWith("Threshold prices were adjusted"),
-		),
+	assert.throws(() =>
+		calculateThresholds([
+			threshold("down", 120, 0.5),
+			threshold("up", 110, 0.5),
+		]),
+	);
+	assert.throws(() =>
+		calculateThresholds([
+			threshold("down", 90, 1.5),
+			threshold("up", 110, 0.5),
+		]),
 	);
 });
 

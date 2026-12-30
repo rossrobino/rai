@@ -244,7 +244,10 @@ test("warnings and limitations stay beside their related data", () => {
 	);
 	assert.match(routes, /wide\(outcome\)[\s\S]*?Wide bid–ask spread/);
 	assert.match(routes, /stale\(outcome\)[\s\S]*?Provider record may be stale/);
-	assert.match(routes, /adjusted \|\| tail[\s\S]*?About this fitted threshold/);
+	assert.match(
+		routes,
+		/rawProbability - threshold\.fittedProbability[\s\S]*?About this fitted target/,
+	);
 	assert.match(routes, /<details class="provider-notice">/);
 	assert.equal(
 		routes.match(/<details class="shell disclosure disclosure-details">/g)

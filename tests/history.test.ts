@@ -13,10 +13,12 @@ import {
 	alignPrices,
 	getPreviousValuation,
 	getValuationHistory,
+	methodRevision,
 	peerIndex,
 	realizedVolatility,
 	recordMarketPrices,
 	recordValuations,
+	sinceRevision,
 	type ValuationObservation,
 } from "../src/server/history";
 
@@ -96,6 +98,38 @@ test("the peer index equal-weights returns from consecutive companies", () => {
 	);
 });
 
+test("the peer index stays level across a method change", () => {
+	const run = (day: string, value: number, revised = false) => ({
+		observedAt: `${day}T12:00:00.000Z`,
+		revised,
+		values: [{ companyId: "a", value }],
+	});
+	const result = peerIndex([
+		run("2026-12-29", 100),
+		run("2026-12-30", 110),
+		run("2026-12-31", 40, true),
+		run("2027-01-01", 44),
+	]);
+
+	assert.deepEqual(
+		result.map(({ value }) => Math.round(value ?? 0)),
+		[100, 110, 110, 121],
+	);
+});
+
+test("only points since the method change are comparable", () => {
+	const points = [false, false, true, false].map((revised, id) => ({
+		id,
+		revised,
+	}));
+
+	assert.deepEqual(
+		sinceRevision(points).map(({ id }) => id),
+		[2, 3],
+	);
+	assert.equal(sinceRevision(points.slice(0, 2)).length, 2);
+});
+
 test("realized volatility uses daily log changes and a minimum sample", () => {
 	const changes = [-0.03, -0.02, -0.01, 0, 0.01, 0.02, 0.03];
 	const values = changes.reduce(
@@ -127,17 +161,17 @@ test("daily valuation snapshots are stored once and returned chronologically", a
 		const prices: MarketPrice[] = [
 			{
 				symbol: "QQQ",
-				date: "2026-07-30",
+				date: "2027-01-31",
 				close: 400,
 				provider: "alpha-vantage",
-				fetchedAt: "2026-07-31T12:00:00.000Z",
+				fetchedAt: "2027-02-01T12:00:00.000Z",
 			},
 			{
 				symbol: "QQQ",
-				date: "2026-07-31",
+				date: "2027-02-01",
 				close: 410,
 				provider: "alpha-vantage",
-				fetchedAt: "2026-08-01T12:00:00.000Z",
+				fetchedAt: "2027-02-02T12:00:00.000Z",
 			},
 		];
 		assert.deepEqual(await recordMarketPrices(prices, db), { inserted: 2 });
@@ -146,19 +180,19 @@ test("daily valuation snapshots are stored once and returned chronologically", a
 		const first = await recordValuations(
 			[observation, peer],
 			0,
-			new Date("2026-07-31T12:00:00.000Z"),
+			new Date("2027-02-01T12:00:00.000Z"),
 			db,
 		);
 		const duplicate = await recordValuations(
 			[observation, peer],
 			0,
-			new Date("2026-07-31T18:00:00.000Z"),
+			new Date("2027-02-01T18:00:00.000Z"),
 			db,
 		);
 		const easternDuplicate = await recordValuations(
 			[observation, peer],
 			0,
-			new Date("2026-08-01T02:00:00.000Z"),
+			new Date("2027-02-02T02:00:00.000Z"),
 			db,
 		);
 		await recordValuations(
@@ -167,7 +201,7 @@ test("daily valuation snapshots are stored once and returned chronologically", a
 				{ ...peer, value: 165_000 },
 			],
 			0,
-			new Date("2026-08-01T12:00:00.000Z"),
+			new Date("2027-02-02T12:00:00.000Z"),
 			db,
 		);
 
@@ -177,11 +211,11 @@ test("daily valuation snapshots are stored once and returned chronologically", a
 		assert.deepEqual(
 			await getPreviousValuation(
 				observation.companyId,
-				new Date("2026-08-01T18:00:00.000Z"),
+				new Date("2027-02-02T18:00:00.000Z"),
 				db,
 			),
 			{
-				observedAt: "2026-07-31T12:00:00.000Z",
+				observedAt: "2027-02-01T12:00:00.000Z",
 				value: 150_000,
 			},
 		);
@@ -201,7 +235,7 @@ test("daily valuation snapshots are stored once and returned chronologically", a
 			),
 			[
 				{
-					observedAt: "2026-07-31T12:00:00.000Z",
+					observedAt: "2027-02-01T12:00:00.000Z",
 					value: 150_000,
 					benchmark: 100,
 					peers: 1,
@@ -209,7 +243,7 @@ test("daily valuation snapshots are stored once and returned chronologically", a
 					input: 150_000,
 				},
 				{
-					observedAt: "2026-08-01T12:00:00.000Z",
+					observedAt: "2027-02-02T12:00:00.000Z",
 					value: 175_000,
 					benchmark: 110,
 					peers: 1,
@@ -217,6 +251,27 @@ test("daily valuation snapshots are stored once and returned chronologically", a
 					input: 150_000,
 				},
 			],
+		);
+
+		await recordValuations(
+			[{ ...observation, value: 90_000 }],
+			0,
+			new Date("2026-12-30T12:00:00.000Z"),
+			db,
+		);
+		assert.equal(
+			await getPreviousValuation(
+				observation.companyId,
+				new Date(`${methodRevision}T12:00:00.000Z`),
+				db,
+			),
+			undefined,
+		);
+		assert.deepEqual(
+			(await getValuationHistory(observation.companyId, 365, db)).map(
+				({ revised }) => revised,
+			),
+			[false, true, false],
 		);
 	} finally {
 		client.close();

@@ -2,9 +2,12 @@ import { Render, Route, type JSX } from "ovr";
 import * as historyScript from "client:script/history";
 import polymarket from "@/assets/polymarket-icon.svg?no-inline";
 import {
+	archivedCompanies,
 	companies,
+	getArchivedCompany,
 	getCompany,
 	getCompanyMethod,
+	type ArchivedCompany,
 	type Company,
 	type CompanyMethod,
 } from "@/server/companies";
@@ -29,6 +32,7 @@ import {
 	realizedVolatility,
 	recordMarketPrices,
 	recordValuations,
+	sinceRevision,
 	type ValuationObservation,
 } from "@/server/history";
 import { getMethod, methods } from "@/server/methods";
@@ -336,6 +340,18 @@ function DashboardPage() {
 						<CompanyMarketCard config={config} load={load} daily />
 					))}
 				</div>
+				<p class="archived-companies">
+					No longer estimated:{" "}
+					{archivedCompanies.map((config, i) => (
+						<>
+							{i > 0 ? ", " : ""}
+							<company.Anchor params={{ name: config.slug }}>
+								{config.name}
+							</company.Anchor>{" "}
+							({config.reason.toLocaleLowerCase("en-US")})
+						</>
+					))}
+				</p>
 			</section>
 		</main>
 	);
@@ -539,14 +555,13 @@ type LoadedMethod =
 			kind: "threshold";
 			method: PredictionThresholdMethod;
 			current: ReturnType<typeof calculateThresholds>;
-			assumptions: PredictionThresholdMethod["assumptions"];
 			fetchedAt?: string;
 	  };
 
 function valuationValue(value: LoadedMethod) {
 	return value.kind === "ipo"
 		? value.current.presentImpliedValue
-		: value.current.deadlinePeakCurrentEquivalent;
+		: value.current.value;
 }
 
 function methodTitle(method: CompanyMethod) {
@@ -554,7 +569,7 @@ function methodTitle(method: CompanyMethod) {
 }
 
 function methodLabel(value: LoadedMethod) {
-	if (value.kind === "threshold") return "Threshold curve";
+	if (value.kind === "threshold") return "Valuation targets";
 	const year = value.assumptions.expectedDate.slice(0, 4);
 	return value.method.id.includes("higher")
 		? `${year} higher-strike IPO`
@@ -572,7 +587,7 @@ function methodSummary(method: CompanyMethod) {
 		case "prediction-market-ipo":
 			return `${getProvider(method.data.provider)?.name ?? method.data.provider} · ${method.data.events.length} source ${method.data.events.length === 1 ? "event" : "events"} · ${method.data.outcomes.length} outcomes`;
 		case "prediction-market-valuation-thresholds":
-			return `${getProvider(method.data.provider)?.name ?? method.data.provider} · ${method.data.thresholds.length} thresholds · maximum NPM Price by ${formatDate(method.data.claim.deadline)}`;
+			return `${getProvider(method.data.provider)?.name ?? method.data.provider} · open rise and fall targets through ${formatDate(method.data.deadline)}`;
 	}
 }
 
@@ -632,12 +647,11 @@ async function loadMethod(
 ): Promise<LoadedMethod> {
 	if (method.method === "prediction-market-valuation-thresholds") {
 		const thresholds = await fetchThresholdMarkets(method, participants);
-		const current = calculateThresholds(thresholds, method.assumptions);
+		const current = calculateThresholds(thresholds);
 		return {
 			kind: "threshold",
 			method,
 			current,
-			assumptions: method.assumptions,
 			fetchedAt: thresholds[0]?.fetchedAt,
 		};
 	}
@@ -667,7 +681,33 @@ function companyLoader(config: Company, participants = true) {
 	return load;
 }
 
+function ArchivedCompanyPage({ config }: { config: ArchivedCompany }) {
+	return (
+		<Page
+			title={`${config.name} valuation history`}
+			description={config.description}
+			head={Render.html(historyScript.tags)}
+		>
+			<main id="content">
+				<section class="company-hero shell">
+					<div>
+						<Eyebrow>
+							{config.sector} · {config.reason}
+						</Eyebrow>
+						<h1>{config.name}</h1>
+						<p>{config.description}</p>
+					</div>
+				</section>
+				<CompanyValuationHistory config={config} />
+			</main>
+		</Page>
+	);
+}
+
 export const company = Route.get("/companies/:name", (c) => {
+	const archived = getArchivedCompany(c.params.name);
+	if (archived) return <ArchivedCompanyPage config={archived} />;
+
 	const config = getCompany(c.params.name);
 	if (!config) {
 		c.res.status = 404;
@@ -804,7 +844,10 @@ export const apiCompany = Route.get("/api/companies/:name", async (c) => {
 	expose(c.res.headers);
 	const config = getCompany(c.params.name);
 	if (!config) {
-		return c.json({ error: "Company not found." }, 404);
+		const archived = getArchivedCompany(c.params.name);
+		return archived
+			? c.json({ error: archived.description }, 410)
+			: c.json({ error: "Company not found." }, 404);
 	}
 
 	try {
@@ -1245,7 +1288,9 @@ function CompanyValuationSummary(props: {
 	);
 }
 
-async function CompanyValuationHistory(props: { config: Company }) {
+async function CompanyValuationHistory(props: {
+	config: Pick<Company, "id" | "slug" | "name">;
+}) {
 	let history;
 	try {
 		history = await getValuationHistory(props.config.id);
@@ -1277,7 +1322,8 @@ async function CompanyValuationHistory(props: { config: Company }) {
 	const first = history[0];
 	const latest = history.at(-1);
 	if (!first || !latest) return null;
-	const volatility = realizedVolatility(history);
+	const volatility = realizedVolatility(sinceRevision(history));
+	const revision = history.find((point, i) => point.revised && i > 0);
 
 	return (
 		<section
@@ -1384,6 +1430,14 @@ async function CompanyValuationHistory(props: { config: Company }) {
 				<p class="history-note">
 					The first point establishes a baseline. A trend line will form as
 					daily observations accumulate.
+				</p>
+			) : null}
+			{revision ? (
+				<p class="history-note">
+					Rai changed its methods on {formatDate(revision.observedAt)}. Values
+					before and after that date are not directly comparable, so the
+					performance view, Rai Index, daily change, and volatility leave out
+					the jump between them.
 				</p>
 			) : null}
 			<details class="history-method">
@@ -1892,7 +1946,7 @@ function IpoAnalysis(props: {
 					</div>
 					<ProviderIdentity
 						id="polymarket"
-						note="Gamma API · tradable midpoint preferred"
+						note="Gamma API · tight midpoint, then last trade"
 					/>
 				</div>
 				<div class="source-list">
@@ -1990,72 +2044,46 @@ function ThresholdAnalysis(props: {
 	value: Extract<LoadedMethod, { kind: "threshold" }>;
 }) {
 	const { config, value } = props;
-	const { current, assumptions } = value;
-	const first = current.thresholds[0];
-	const last = current.thresholds.at(-1);
-	const lowFloor = calculateThresholds(current.thresholds, {
-		...assumptions,
-		floorValue: assumptions.uncertainty.floorValueLow,
-	}).expectedPeakValue;
-	const highFloor = calculateThresholds(current.thresholds, {
-		...assumptions,
-		floorValue: assumptions.uncertainty.floorValueHigh,
-	}).expectedPeakValue;
-	const lowTail = calculateThresholds(current.thresholds, {
-		...assumptions,
-		upperValue: assumptions.uncertainty.upperValueLow,
-	}).expectedPeakValue;
-	const highTail = calculateThresholds(current.thresholds, {
-		...assumptions,
-		upperValue: assumptions.uncertainty.upperValueHigh,
-	}).expectedPeakValue;
+	const { current, method } = value;
 
 	return (
 		<>
 			<section class="shell metric-grid">
 				<Metric
-					label="Deadline-peak current equivalent"
-					value={formatMoney(current.deadlinePeakCurrentEquivalent, true)}
-					note={`Threshold method’s input to the Rai current valuation · ${formatProbability(assumptions.growthRate)} annual bridge`}
+					label="Estimated current value"
+					value={formatMoney(current.value, true)}
+					note="This method’s input to the Rai current valuation"
 					accent
 				/>
 				<Metric
-					label="Expected maximum by deadline"
-					value={formatMoney(current.expectedPeakValue)}
-					note={`Maximum qualifying NPM Price through ${formatDate(assumptions.expectedDate)}`}
+					label="Best-fitting range"
+					value={`${formatMoney(current.low)}–${formatMoney(current.high)}`}
+					note="Middle 80% of the values that fit the quotes"
 				/>
 				<Metric
-					label={
-						first
-							? `Chance of at least ${formatMoney(first.value)}`
-							: "First threshold"
-					}
-					value={first ? formatProbability(first.adjustedProbability) : "—"}
-					note="Fitted cumulative probability"
+					label="Nearest target below"
+					value={formatMoney(current.lower)}
+					note="Not yet reached, so the value should be above it"
 				/>
 				<Metric
-					label={
-						last
-							? `Chance of at least ${formatMoney(last.value)}`
-							: "Top threshold"
-					}
-					value={last ? formatProbability(last.adjustedProbability) : "—"}
-					note="Open upper-tail probability"
+					label="Nearest target above"
+					value={formatMoney(current.upper)}
+					note="Not yet reached, so the value should be below it"
 				/>
 			</section>
 
-			<section class="shell section" id={`${value.method.id}-distribution`}>
+			<section class="shell section" id={`${method.id}-distribution`}>
 				<div class="section-heading">
 					<div>
-						<Eyebrow>Implied distribution</Eyebrow>
-						<h3>Cumulative threshold distribution</h3>
+						<Eyebrow>Market quotes</Eyebrow>
+						<h3>Chance of reaching each target</h3>
 					</div>
 					<p>
-						Each contract prices the chance that {config.name} reaches at least
-						its threshold under the configured NPM Price definition. Adjacent
-						fitted probabilities are differenced to avoid double-counting.{" "}
+						Each contract prices the chance that {config.name}’s valuation
+						reaches a target at any time through{" "}
+						{formatDate(method.data.deadline)}.{" "}
 						<a
-							href={value.method.data.claim.rulesUrl}
+							href={method.data.events[0]?.url}
 							target="_blank"
 							rel="noreferrer"
 						>
@@ -2065,72 +2093,44 @@ function ThresholdAnalysis(props: {
 					</p>
 				</div>
 				<div class="distribution">
-					{current.bands.map((band) => (
-						<div class="distribution-row">
+					{current.thresholds.map((threshold) => (
+						<div
+							class={
+								threshold.direction === "down"
+									? "distribution-row distribution-row-muted"
+									: "distribution-row"
+							}
+						>
 							<div class="distribution-label">
-								<strong>{band.label}</strong>
-								<span>{formatProbability(band.probability)}</span>
+								<strong>{threshold.label}</strong>
+								<span>{formatProbability(threshold.rawProbability)}</span>
 							</div>
 							<div class="track" aria-hidden="true">
 								<span
-									style={`inline-size:${Math.max(band.probability * 100, 0.35)}%`}
+									style={`inline-size:${Math.max(threshold.rawProbability * 100, 0.35)}%`}
 								/>
 							</div>
 							<div class="distribution-detail">
-								<span>{formatMoney(band.representativeValue)} assigned</span>
-								<span>{formatMoney(band.contribution)} contribution</span>
+								<span>
+									{formatProbability(threshold.fittedProbability)} fitted
+								</span>
 							</div>
 						</div>
 					))}
 				</div>
-				<details>
-					<summary>Open threshold audit table</summary>
-					<div class="table-wrap">
-						<table>
-							<thead>
-								<tr>
-									<th>Threshold</th>
-									<th>Source quote</th>
-									<th>Fitted</th>
-									<th>Wallets</th>
-									<th>Provider updated</th>
-								</tr>
-							</thead>
-							<tbody>
-								{current.thresholds.map((threshold) => (
-									<tr>
-										<th>{threshold.label}</th>
-										<td>{formatProbability(threshold.rawProbability)}</td>
-										<td>{formatProbability(threshold.adjustedProbability)}</td>
-										<td>
-											{threshold.participants == null
-												? "—"
-												: threshold.participants.toLocaleString("en-US")}
-										</td>
-										<td>
-											{threshold.sourceUpdatedAt
-												? formatDateTime(threshold.sourceUpdatedAt)
-												: "—"}
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
-				</details>
 			</section>
 
-			<section class="dark-section" id={`${value.method.id}-calculation`}>
+			<section class="dark-section" id={`${method.id}-calculation`}>
 				<div class="shell">
 					<div class="section-heading">
 						<div>
 							<Eyebrow>Calculation details</Eyebrow>
-							<h3>Threshold-curve calculation</h3>
+							<h3>From targets to a current value</h3>
 						</div>
 						<p>
-							The source distribution describes the highest valuation reached by
-							the deadline. The current-equivalent figure is reported separately
-							as an assumption-driven scenario.
+							A target close to today’s value is likely to be reached, and a
+							distant one is not. The quotes on both sides therefore show where
+							the value sits now.
 						</p>
 					</div>
 					<ol class="formula-steps">
@@ -2139,8 +2139,8 @@ function ThresholdAnalysis(props: {
 							<div>
 								<h4>Select market quotes</h4>
 								<p>
-									Use one selected Polymarket quote for each configured NPM
-									Price threshold
+									Use every target that is still open. Targets already reached
+									are left out
 								</p>
 							</div>
 							<strong>{current.thresholds.length} contracts</strong>
@@ -2148,121 +2148,37 @@ function ThresholdAnalysis(props: {
 						<li>
 							<span>02</span>
 							<div>
-								<h4>Fit a monotone curve</h4>
+								<h4>Bound the current value</h4>
 								<p>
-									The chance of exceeding a higher value cannot exceed the
-									chance of exceeding a lower one
+									It must lie between the nearest open targets below and above
 								</p>
 							</div>
-							<strong>Equal-weight isotonic fit</strong>
+							<strong>
+								{formatMoney(current.lower)}–{formatMoney(current.upper)}
+							</strong>
 						</li>
 						<li>
 							<span>03</span>
 							<div>
-								<h4>Difference adjacent thresholds</h4>
+								<h4>Score every value in that range</h4>
 								<p>
-									P(band) = P(above lower) − P(above upper), then weight each
-									band
+									Compare the quotes with the chance that a random walk from
+									each value touches each target. Wide quotes count for less
 								</p>
 							</div>
-							<strong>{formatMoney(current.expectedPeakValue)}</strong>
+							<strong>
+								{formatMoney(current.low)}–{formatMoney(current.high)}
+							</strong>
 						</li>
 						<li>
 							<span>04</span>
 							<div>
-								<h4>Translate the peak to current value</h4>
-								<p>
-									Peak value ÷ (1 + {formatProbability(assumptions.growthRate)}
-									)^
-									{current.years.toFixed(2)}
-								</p>
+								<h4>Average the values by score</h4>
+								<p>Better-fitting values count for more</p>
 							</div>
-							<strong>
-								{formatMoney(current.deadlinePeakCurrentEquivalent)}
-							</strong>
+							<strong>{formatMoney(current.value, true)}</strong>
 						</li>
 					</ol>
-				</div>
-			</section>
-
-			<section class="shell section split">
-				<div class="prose">
-					<Eyebrow>Assumptions</Eyebrow>
-					<h3>Lower- and upper-tail assumptions</h3>
-					<p>
-						The lowest band is anchored at a known valuation floor. Closed bands
-						use midpoints, while the open upper tail needs an explicit
-						representative value.
-					</p>
-					<p>
-						Assumptions as of {formatDate(assumptions.provenance.asOf)}:{" "}
-						<a
-							href={assumptions.provenance.sourceUrl}
-							target="_blank"
-							rel="noreferrer"
-						>
-							source and rationale <span aria-hidden="true">↗</span>
-						</a>
-						. {assumptions.provenance.rationale}
-					</p>
-				</div>
-				<dl class="assumption-list">
-					<div>
-						<dt>Expected annual growth to peak</dt>
-						<dd>{formatProbability(assumptions.growthRate)}</dd>
-					</div>
-					<div>
-						<dt>Market deadline</dt>
-						<dd>{formatDate(assumptions.expectedDate)}</dd>
-					</div>
-					<div>
-						<dt>Lower valuation floor</dt>
-						<dd>{formatMoney(assumptions.floorValue)}</dd>
-					</div>
-					<div>
-						<dt>Upper-tail representative</dt>
-						<dd>{formatMoney(assumptions.upperValue)}</dd>
-					</div>
-					<div>
-						<dt>Curve constraint</dt>
-						<dd>Equal-weight non-increasing fit</dd>
-					</div>
-					<div>
-						<dt>Probability method</dt>
-						<dd>Single-source Polymarket curve</dd>
-					</div>
-				</dl>
-			</section>
-
-			<section class="shell section">
-				<div class="section-heading">
-					<div>
-						<Eyebrow>Sensitivity</Eyebrow>
-						<h3>Growth-rate and upper-tail sensitivity</h3>
-					</div>
-					<p>
-						These checks vary the distribution’s open lower and upper tails. The
-						current-equivalent bridge is an assumption-driven input to the Rai
-						current valuation, not a direct market quote.
-					</p>
-				</div>
-				<div class="sensitivity-grid">
-					<Metric
-						label={`${formatMoney(assumptions.uncertainty.floorValueLow)} lower floor`}
-						value={formatMoney(lowFloor)}
-					/>
-					<Metric
-						label={`${formatMoney(assumptions.uncertainty.floorValueHigh)} lower floor`}
-						value={formatMoney(highFloor)}
-					/>
-					<Metric
-						label={`${formatMoney(assumptions.uncertainty.upperValueLow)} upper tail`}
-						value={formatMoney(lowTail)}
-					/>
-					<Metric
-						label={`${formatMoney(assumptions.uncertainty.upperValueHigh)} upper tail`}
-						value={formatMoney(highTail)}
-					/>
 				</div>
 			</section>
 
@@ -2270,7 +2186,7 @@ function ThresholdAnalysis(props: {
 				<div class="section-heading">
 					<div>
 						<Eyebrow>Source markets</Eyebrow>
-						<h3>Polymarket threshold contracts</h3>
+						<h3>Polymarket valuation targets</h3>
 					</div>
 					<ProviderIdentity
 						id={value.method.data.provider}
@@ -2278,15 +2194,7 @@ function ThresholdAnalysis(props: {
 					/>
 				</div>
 				<div class="source-list source-list-four">
-					{current.thresholds.map((threshold, i) => {
-						const adjusted =
-							Math.abs(
-								threshold.rawProbability - threshold.adjustedProbability,
-							) > 0.001;
-						const tail =
-							i === current.thresholds.length - 1 &&
-							threshold.adjustedProbability > 0.1;
-
+					{current.thresholds.map((threshold) => {
 						return (
 							<article>
 								<div>
@@ -2300,23 +2208,16 @@ function ThresholdAnalysis(props: {
 										<dd class="data-with-caveat">
 											<span>
 												{formatProbability(threshold.rawProbability)} /{" "}
-												{formatProbability(threshold.adjustedProbability)}
+												{formatProbability(threshold.fittedProbability)}
 											</span>
-											{adjusted || tail ? (
-												<Caveat label="About this fitted threshold" warning>
-													{adjusted ? (
-														<p>
-															Rai adjusted this quote to preserve a
-															non-increasing threshold curve.
-														</p>
-													) : null}
-													{tail ? (
-														<p>
-															This highest threshold leaves more than 10%
-															probability in the open upper tail, so its
-															representative-value assumption is material.
-														</p>
-													) : null}
+											{Math.abs(
+												threshold.rawProbability - threshold.fittedProbability,
+											) > 0.1 ? (
+												<Caveat label="About this fitted target" warning>
+													<p>
+														The estimate explains this quote poorly: the two
+														differ by more than 10 percentage points.
+													</p>
 												</Caveat>
 											) : null}
 										</dd>
@@ -2340,7 +2241,8 @@ function ThresholdAnalysis(props: {
 														{formatProbability(
 															(threshold.ask ?? 0) - (threshold.bid ?? 0),
 														)}
-														, above Rai’s 10 percentage-point warning threshold.
+														, so Rai uses the last trade when there is one and
+														gives this quote less weight.
 													</p>
 												</Caveat>
 											) : null}
@@ -2400,12 +2302,11 @@ function ThresholdAnalysis(props: {
 				<div class="prose">
 					<h3>Scope and limitations</h3>
 					<p>
-						The contracts resolve on the highest qualifying non-public-market or
-						public-market valuation observed before the deadline. The estimate
-						is path-dependent and should not be read as a terminal, intrinsic,
-						year-end, or current value. Thin markets, correlated contract
-						errors, the chosen floor, and the open upper tail can all affect the
-						result.
+						The contracts resolve on valuations reported by Nasdaq Private
+						Market, or on public market value after a listing. Private-market
+						valuations can differ from a funding round or an IPO price. Thin
+						markets move this estimate easily, and the random-walk model ignores
+						sudden jumps such as a new round.
 					</p>
 					<p>
 						This estimate is not an ownership interest in {config.name}, an
@@ -2530,8 +2431,9 @@ function MethodologiesPage() {
 						<div class="prose">
 							<p>
 								The IPO ladder estimates a current equivalent of future
-								first-day public capitalization. The threshold curve estimates a
-								deadline maximum and bridges it to a current equivalent.
+								first-day public capitalization. The valuation-targets method
+								finds the current value that best explains the odds of rising or
+								falling to set levels.
 							</p>
 							<p>
 								Rai’s ensemble then combines those comparable current-equivalent

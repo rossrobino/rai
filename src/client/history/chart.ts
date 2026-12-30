@@ -3,6 +3,7 @@ import type { TooltipComponentPositionCallback } from "echarts";
 import {
 	GridComponent,
 	LegendComponent,
+	MarkLineComponent,
 	TooltipComponent,
 } from "echarts/components";
 import { init, use } from "echarts/core";
@@ -13,12 +14,14 @@ use([
 	LineChart,
 	GridComponent,
 	LegendComponent,
+	MarkLineComponent,
 	TooltipComponent,
 	CanvasRenderer,
 ]);
 
 type Point = {
 	observedAt: string;
+	revised: boolean;
 	value: number;
 	benchmark: number | null;
 	qqq: number | null;
@@ -70,6 +73,16 @@ function normalize(values: [string, number | null][]) {
 	]);
 }
 
+/** Rescales values after a method change so it does not count as a return. */
+function comparable(points: Point[]) {
+	let scale = 1;
+	return points.map((point, i): [string, number] => {
+		const previous = points[i - 1];
+		if (point.revised && previous) scale *= previous.value / point.value;
+		return [point.observedAt, point.value * scale];
+	});
+}
+
 function select(points: Point[], range: Range) {
 	if (range === "max") return points;
 	const latest = new Date(points.at(-1)?.observedAt ?? 0).getTime();
@@ -98,7 +111,13 @@ function toggle(buttons: NodeListOf<HTMLButtonElement>, value: string) {
 	}
 }
 
-const placeTooltip: TooltipComponentPositionCallback = (point, _, __, ___, size) => {
+const placeTooltip: TooltipComponentPositionCallback = (
+	point,
+	_,
+	__,
+	___,
+	size,
+) => {
 	const inset = 8;
 	const gap = 12;
 	const [width, height] = size.contentSize;
@@ -161,8 +180,15 @@ export function render(element: HTMLElement) {
 		const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 		const qqq = visible.some((point) => point.qqq != null);
 		const rai = performance
-			? normalize(visible.map((point) => [point.observedAt, point.value]))
-			: visible.map((point) => [point.observedAt, point.value] as const);
+			? normalize(comparable(visible))
+			: visible.flatMap((point, i): [string, number | null][] => [
+					// Break the line where the methods changed.
+					...(point.revised && i > 0
+						? [[point.observedAt, null] as [string, null]]
+						: []),
+					[point.observedAt, point.value],
+				]);
+		const revision = visible.find((point, i) => point.revised && i > 0);
 		const current = rai.findLast(([, value]) => value != null);
 		chart.setOption(
 			{
@@ -271,6 +297,20 @@ export function render(element: HTMLElement) {
 									data: rai,
 									emphasis: { disabled: true },
 									lineStyle: { width: 3.5 },
+									markLine: revision
+										? {
+												data: [{ xAxis: revision.observedAt }],
+												label: {
+													color: muted,
+													formatter: "Methods updated",
+													align: "right",
+													position: "end",
+												},
+												lineStyle: { color: muted, type: "dashed", width: 1 },
+												silent: true,
+												symbol: "none",
+											}
+										: undefined,
 									showSymbol: false,
 									z: 3,
 								},

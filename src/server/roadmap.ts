@@ -34,7 +34,7 @@ const result = RoadmapSchema.parse([
 			"Measure how well each valuation method anticipates later financing, tender, secondary-market, and IPO reference values.",
 		points: [
 			"Define comparable reference outcomes and preserve the model version used for every forecast.",
-			"Compare IPO-ladder and threshold-curve errors out of sample rather than assuming equal accuracy.",
+			"Compare IPO-ladder and valuation-target errors out of sample rather than assuming equal accuracy.",
 			"Replace judgment-based weights only after the evidence is large enough to support calibration.",
 		],
 	},

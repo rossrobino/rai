@@ -5,7 +5,7 @@ summary: Uses market odds for first-day IPO capitalization, then converts the fu
 eyebrow: Method 01
 status: Active
 order: 1
-updated: July 31, 2026
+updated: December 30, 2026
 readTime: 7 minute read
 ---
 
@@ -34,8 +34,8 @@ Closed brackets use their midpoint. Open brackets require explicit representativ
 
 Rai selects one quote for each outcome using:
 
-1. the displayed midpoint of a valid best bid and ask;
-2. the last trade when a two-sided quote is unavailable;
+1. the displayed midpoint of a valid best bid and ask that are at most 10 percentage points apart;
+2. the last trade when the quote is wider or one-sided, moved inside the current bid and ask if needed;
 3. Polymarket’s Gamma “Yes” price as a fallback.
 
 The “Yes” outcome is located by its label rather than assumed to occupy a fixed array position. Rai also validates the event slug, market title, source rules, and bid–ask ordering.
@@ -138,7 +138,7 @@ The result should be read as an IPO-cap current equivalent under the displayed m
 1. Fetch every configured Polymarket event by exact slug.
 2. Validate the source rules and match exact market titles.
 3. Map Gamma outcomes by the “Yes” label.
-4. Select midpoint, last trade, or Gamma price in that order.
+4. Select a tight midpoint, then the last trade, then the Gamma price.
 5. Normalize the mutually exclusive ladder.
 6. Calculate conditional IPO capitalization and discount only that future branch.
 7. Mix it with the current no-IPO private scenario.

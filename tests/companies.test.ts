@@ -5,7 +5,11 @@ import {
 	CompanyCatalogSchema,
 	CompanySchema,
 } from "../src/server/company-schema";
-import { companies } from "../src/server/companies";
+import {
+	archivedCompanies,
+	companies,
+	getArchivedCompany,
+} from "../src/server/companies";
 
 test("OVR schema validates the company catalog", () => {
 	const result = CompanyCatalogSchema.parse(companyData);
@@ -14,7 +18,6 @@ test("OVR schema validates the company catalog", () => {
 	assert.deepEqual(
 		companies.map((company) => company.slug),
 		[
-			"anthropic",
 			"openai",
 			"bytedance",
 			"stripe",
@@ -25,7 +28,6 @@ test("OVR schema validates the company catalog", () => {
 			"perplexity",
 			"epic-games",
 			"kraken",
-			"oura",
 			"discord",
 			"strava",
 		],
@@ -71,22 +73,25 @@ test("a company rejects a zero total method weight", () => {
 	assert.ok(result.issues);
 });
 
-test("correlated IPO ladders split one method allocation", () => {
-	for (const slug of ["anthropic", "openai"]) {
-		const company = companies.find((value) => value.slug === slug);
-		assert.ok(company);
+test("IPO and target methods have equal weight when a company has both", () => {
+	const both = companies.filter((company) => company.methods.length > 1);
+	assert.deepEqual(
+		both.map((company) => company.slug),
+		["openai", "perplexity"],
+	);
+	for (const company of both) {
+		assert.deepEqual(
+			company.methods.map((method) => method.weight),
+			[1, 1],
+		);
+	}
+});
 
-		const ipoWeight = company.methods
-			.filter((method) => method.method === "prediction-market-ipo")
-			.reduce((sum, method) => sum + method.weight, 0);
-		const thresholdWeight = company.methods
-			.filter(
-				(method) => method.method === "prediction-market-valuation-thresholds",
-			)
-			.reduce((sum, method) => sum + method.weight, 0);
-
-		assert.equal(ipoWeight, 1);
-		assert.equal(thresholdWeight, 1);
+test("archived companies keep a page but are not estimated", () => {
+	assert.equal(getArchivedCompany("anthropic")?.reason, "Now public");
+	assert.equal(getArchivedCompany("openai"), undefined);
+	for (const archived of archivedCompanies) {
+		assert.ok(companies.every((company) => company.id !== archived.id));
 	}
 });
 
@@ -141,53 +146,15 @@ test("every company has one complete, contiguous IPO ladder", () => {
 	}
 });
 
-test("valuation thresholds are strictly ordered with explicit tails", () => {
-	const assigned = companies.flatMap((company) =>
-		company.methods
-			.filter(
-				(method) => method.method === "prediction-market-valuation-thresholds",
-			)
-			.map((method) => ({ company, method })),
-	);
-	assert.deepEqual(
-		assigned.map(({ company }) => company.slug),
-		[
-			"anthropic",
-			"openai",
-			"bytedance",
-			"stripe",
-			"databricks",
-			"anduril",
-			"neuralink",
-			"canva",
-			"perplexity",
-			"epic-games",
-			"kraken",
-		],
-	);
-
-	for (const { company, method } of assigned) {
-		assert.equal(method.data.provider, "polymarket");
-		for (let i = 1; i < method.data.thresholds.length; i += 1) {
-			assert.ok(
-				(method.data.thresholds[i]?.value ?? 0) >
-					(method.data.thresholds[i - 1]?.value ?? 0),
-				`${company.name} thresholds must increase`,
-			);
+test("no method depends on a market that ends in 2026", () => {
+	for (const { name, methods } of companies) {
+		for (const method of methods) {
+			const deadline =
+				method.method === "prediction-market-ipo"
+					? method.assumptions.expectedDate
+					: method.data.deadline;
+			assert.equal(deadline, "2027-12-31", `${name} uses an expired market`);
 		}
-		const thresholds = method.data.thresholds;
-		assert.ok(
-			method.assumptions.floorValue < (thresholds[0]?.value ?? 0),
-			`${company.name} needs a lower-tail floor`,
-		);
-		assert.ok(
-			method.assumptions.upperValue >= (thresholds.at(-1)?.value ?? 0),
-			`${company.name} needs an upper-tail representative`,
-		);
-		assert.ok(
-			method.data.claim.rulesUrl.startsWith("https://polymarket.com/"),
-			`${company.name} needs source rules`,
-		);
 	}
 });
 

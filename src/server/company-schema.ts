@@ -62,7 +62,7 @@ export const IpoValuationTargetSchema = Schema.object({
 
 export const ThresholdValuationTargetSchema = Schema.object({
 	measure: Schema.literal("qualifying-company-valuation"),
-	statistic: Schema.literal("maximum-by-deadline"),
+	statistic: Schema.literal("current-estimate"),
 	capitalizationBasis: Schema.literal("provider-defined"),
 	currency: Schema.literal("USD"),
 });
@@ -146,109 +146,25 @@ export const PredictionIpoMethodSchema = Schema.object({
 	);
 }, "Expected a prediction-market family, unique events, valid references, one no-IPO outcome, and a contiguous valuation ladder");
 
-export const ThresholdAssumptionsSchema = Schema.object({
-	growthRate: Schema.number().min(0),
-	expectedDate: Schema.string().min(1),
-	floorValue: Schema.number().min(0),
-	upperValue: Schema.number().min(0),
-	provenance: AssumptionProvenanceSchema,
-	uncertainty: Schema.object({
-		growthRateLow: Schema.number().min(0),
-		growthRateHigh: Schema.number().min(0),
-		floorValueLow: Schema.number().min(0),
-		floorValueHigh: Schema.number().min(0),
-		upperValueLow: Schema.number().min(0),
-		upperValueHigh: Schema.number().min(0),
-	}),
-}).refine(
-	(value) =>
-		value.uncertainty.growthRateLow <= value.growthRate &&
-		value.growthRate <= value.uncertainty.growthRateHigh &&
-		value.uncertainty.floorValueLow <= value.floorValue &&
-		value.floorValue <= value.uncertainty.floorValueHigh &&
-		value.uncertainty.upperValueLow <= value.upperValue &&
-		value.upperValue <= value.uncertainty.upperValueHigh,
-	"Expected the threshold assumptions to fall inside their uncertainty bounds",
-);
-
-export const ThresholdClaimSchema = Schema.object({
-	id: IdSchema,
-	statistic: Schema.literal("maximum-by-deadline"),
-	deadline: Schema.string().min(1),
-	comparison: Schema.literal("at-least"),
-	valuationSource: Schema.literal("npm-price"),
-	capitalizationBasis: Schema.literal("provider-defined"),
-	rulesUrl: Schema.string().url(),
-	eligibleEvents: Schema.array(
-		Schema.enum(["npm-price", "public-market-capitalization"]),
-	).refine((events) => events.length > 0, "Expected eligible valuation events"),
-});
-
-export const ThresholdMappingSchema = Schema.object({
-	event: IdSchema,
-	sourceTitle: Schema.string().min(1),
-	key: IdSchema,
-	label: Schema.string().min(1),
-	value: Schema.number().min(0),
-	sortOrder: Schema.number().int().min(1),
-});
-
-export const PredictionThresholdDataSchema = Schema.object({
-	provider: Schema.literal("polymarket"),
-	events: Schema.array(PolymarketEventSchema).refine(
-		(events) => events.length > 0,
-		"Expected at least one prediction-market event",
-	),
-	thresholds: Schema.array(ThresholdMappingSchema).refine(
-		(thresholds) => thresholds.length > 1,
-		"Expected at least two valuation thresholds",
-	),
-	claim: ThresholdClaimSchema,
-}).refine((data) => {
-	const events = new Set(data.events.map((event) => event.id));
-	const thresholds = [...data.thresholds].sort(
-		(a, b) => a.sortOrder - b.sortOrder,
-	);
-
-	return (
-		new Set(data.events.map((event) => event.id)).size === data.events.length &&
-		new Set(data.events.map((event) => event.slug)).size ===
-			data.events.length &&
-		new Set(thresholds.map((threshold) => threshold.key)).size ===
-			thresholds.length &&
-		new Set(thresholds.map((threshold) => threshold.sourceTitle)).size ===
-			thresholds.length &&
-		new Set(thresholds.map((threshold) => threshold.value)).size ===
-			thresholds.length &&
-		data.events.some((event) => event.url === data.claim.rulesUrl) &&
-		thresholds.every(
-			(threshold, i) =>
-				events.has(threshold.event) &&
-				threshold.sortOrder === i + 1 &&
-				(i === 0 || threshold.value > (thresholds[i - 1]?.value ?? 0)),
-		)
-	);
-}, "Expected a canonical claim, unique events, valid references, and ordered thresholds");
-
 export const PredictionThresholdMethodSchema = Schema.object({
 	...methodShape,
 	method: Schema.literal("prediction-market-valuation-thresholds"),
 	target: ThresholdValuationTargetSchema,
 	storage: Schema.literal("live"),
-	assumptions: ThresholdAssumptionsSchema,
-	data: PredictionThresholdDataSchema,
+	data: Schema.object({
+		provider: Schema.literal("polymarket"),
+		events: Schema.array(PolymarketEventSchema).refine(
+			(events) => events.length === 1,
+			"Expected one prediction-market event",
+		),
+		deadline: Schema.string().refine(
+			(value) => /^\d{4}-\d{2}-\d{2}$/.test(value),
+			"Expected a calendar date",
+		),
+	}),
 }).refine(
-	(method) =>
-		method.family === "prediction-market" &&
-		method.data.claim.deadline === method.assumptions.expectedDate &&
-		method.assumptions.floorValue < (method.data.thresholds[0]?.value ?? 0) &&
-		method.assumptions.uncertainty.floorValueHigh <
-			(method.data.thresholds[0]?.value ?? 0) &&
-		method.assumptions.upperValue >=
-			(method.data.thresholds.at(-1)?.value ?? 0) &&
-		method.assumptions.uncertainty.upperValueLow >=
-			(method.data.thresholds.at(-1)?.value ?? 0),
-	"Expected a prediction-market family, matching claim deadline, and valid tail assumptions",
+	(method) => method.family === "prediction-market",
+	"Expected a prediction-market family",
 );
 
 export const CompanyMethodSchema = Schema.union([

@@ -628,6 +628,12 @@
 		}
 	}
 
+	.archived-companies {
+		color: var(--muted);
+		font-size: 0.85rem;
+		margin-block: 1.5rem 0;
+	}
+
 	.release-card {
 		box-shadow: none;
 		display: flex;
