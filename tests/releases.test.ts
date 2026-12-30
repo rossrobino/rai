@@ -153,3 +153,31 @@ test("only dated model release events from known labs are kept", async () => {
 		},
 	]);
 });
+
+test("the methodology's worked example matches the calculation", async () => {
+	const release = estimateRelease(
+		{
+			name: "Example",
+			lab: "openai",
+			url: "",
+			contracts: [
+				["2027-01-31", 0.3],
+				["2027-02-28", 0.7],
+			].map(([deadline, rawProbability]) => ({
+				deadline: String(deadline),
+				rawProbability: Number(rawProbability),
+				bid: null,
+				ask: null,
+				volume: null,
+			})),
+		},
+		new Date("2027-01-01T12:00:00Z"),
+	);
+	assert.equal(release?.median, "2027-02-14");
+	assert.match(
+		await Bun.file(
+			"src/content/methods/prediction-market-release-dates.md",
+		).text(),
+		/30% chance by January 31 and 70% by February 28[^.]*on February 14\./,
+	);
+});

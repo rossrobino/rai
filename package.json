@@ -24,6 +24,7 @@
 		"@mdit/plugin-katex": "^1.2.1",
 		"@robino/md": "^8.0.0",
 		"@vercel/analytics": "^2.0.1",
+		"@vercel/functions": "^4.0.9",
 		"drizzle-orm": "^0.45.4",
 		"echarts": "^6.1.0",
 		"katex": "^0.19.6",

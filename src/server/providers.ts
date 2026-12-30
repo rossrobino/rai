@@ -18,7 +18,7 @@ const result = Schema.array(ProviderSchema).parse([
 		name: "Polymarket",
 		status: "active",
 		description:
-			"Public prediction-market event and quote data used by the active IPO and valuation-threshold methods.",
+			"Public prediction-market event and quote data used by every method on this site.",
 		website: "https://polymarket.com",
 		docs: "https://docs.polymarket.com/api-reference/introduction",
 		terms: "https://polymarket.com/tos",
@@ -28,6 +28,7 @@ const result = Schema.array(ProviderSchema).parse([
 			"current-valuation-ensemble",
 			"prediction-market-ipo",
 			"prediction-market-valuation-thresholds",
+			"prediction-market-release-dates",
 		],
 	},
 ]);

@@ -12,10 +12,11 @@ test("public prediction-market APIs are configured as active providers", () => {
 	assert.equal(providers.length, 1);
 });
 
-test("every valuation method has an active provider", () => {
+test("every method has an active provider", () => {
 	for (const method of [
 		"prediction-market-ipo",
 		"prediction-market-valuation-thresholds",
+		"prediction-market-release-dates",
 	]) {
 		assert.deepEqual(
 			getMethodProviders(method).map(({ id, status }) => [id, status]),
