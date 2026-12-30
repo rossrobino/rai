@@ -1,4 +1,4 @@
-import { Render, Route, type JSX } from "ovr";
+import { Render, Route, type JSX, type Middleware } from "ovr";
 import * as historyScript from "client:script/history";
 import {
 	getArchivedCompany,
@@ -109,6 +109,59 @@ const roadmapStatus = {
 function expose(headers: Headers) {
 	headers.set("Access-Control-Allow-Origin", "*");
 }
+
+function isApi(pathname: string) {
+	return pathname === "/api" || pathname.startsWith("/api/");
+}
+
+/** Answers a request whose route threw before its page started streaming. */
+export const errors: Middleware = async (c, next) => {
+	try {
+		await next();
+	} catch (error) {
+		console.error(error);
+
+		if (isApi(c.url.pathname)) {
+			return c.json({ error: "Something went wrong." }, 500);
+		}
+
+		c.res.status = 500;
+		// A type the route set before it failed.
+		c.res.headers.delete("Content-Type");
+		return (
+			<Page title="Something went wrong">
+				<main id="content">
+					<header>
+						<h1>Something went wrong</h1>
+						<p>This page could not be loaded. Try again in a few minutes.</p>
+					</header>
+					<home.Anchor>Go to the home page</home.Anchor>
+				</main>
+			</Page>
+		);
+	}
+};
+
+/** Answers a request that no route did. */
+export const notFound: Middleware = async (c, next) => {
+	await next();
+	if (c.res.body !== undefined || (c.res.status ?? 404) !== 404) return;
+
+	if (isApi(c.url.pathname)) return c.json({ error: "Not found." }, 404);
+
+	c.res.status = 404;
+	return (
+		<Page title="Page not found">
+			<main id="content">
+				<header>
+					<h1>Page not found</h1>
+					<p>There is nothing at this address.</p>
+				</header>
+				<home.Anchor>Go to the home page</home.Anchor>
+			</main>
+		</Page>
+	);
+};
 
 export const home = Route.get("/").use(() => (
 	<Page title="Estimates from prediction markets">

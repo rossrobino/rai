@@ -173,3 +173,10 @@ test("cached pages do not depend on the Accept header", async () => {
 	assert.match(app, /headers\.delete\("Accept"\)/);
 	assert.match(app, /response\.headers\.delete\("Vary"\)/);
 });
+
+test("errors and unknown addresses are answered around every route", async () => {
+	const app = await readFile("src/server/+app.tsx", "utf8");
+	assert.match(app, /app\.use\(errors, notFound, pages\)/);
+	assert.match(routes, /c\.json\(\{ error: "Not found\." \}, 404\)/);
+	assert.match(routes, /c\.json\(\{ error: "Something went wrong\." \}, 500\)/);
+});
