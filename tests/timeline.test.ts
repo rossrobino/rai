@@ -16,6 +16,7 @@ import {
 import {
 	assignLanes,
 	assignVersions,
+	joinDots,
 	Timeline,
 	timelineRows,
 	timelineStart,
@@ -255,6 +256,30 @@ test("the timeline places releases on a shared axis around today", () => {
 
 test("dots that would overlap use separate lanes", () => {
 	assert.deepEqual(assignLanes([10, 10, 11, 20, 50]), [0, 1, 2, 0, 0]);
+});
+
+test("a lab's single line joins dots that would overlap", () => {
+	const dot = (name: string, x: number, expected = false) => ({
+		name,
+		x,
+		date: "2026-07-09",
+		window: expected ? ([x, x] as const) : null,
+	});
+	assert.deepEqual(
+		joinDots([
+			dot("Sol", 10),
+			dot("Terra", 10),
+			dot("Luna", 11),
+			dot("Astra", 30),
+			// A release and an expected date are never the same dot.
+			dot("Next", 30.5, true),
+		]).map(({ x, expected, dots }) => [x, expected, dots.length]),
+		[
+			[10, false, 3],
+			[30, false, 1],
+			[30.5, true, 1],
+		],
+	);
 });
 
 test("each row is described in words", async () => {

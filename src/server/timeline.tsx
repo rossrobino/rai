@@ -50,6 +50,29 @@ export function assignVersions(dots: Array<{ x: number; name: string }>) {
 		.reverse();
 }
 
+interface Dot {
+	name: string;
+	date: string;
+	x: number;
+	/** When an expected release is likely, or null for a past release. */
+	window: readonly [number, number] | null;
+}
+
+/** Joins the dots that would overlap on a single line. */
+export function joinDots(dots: Dot[]) {
+	const joined: Array<{ x: number; expected: boolean; dots: Dot[] }> = [];
+	for (const dot of dots) {
+		const last = joined.at(-1);
+		const expected = dot.window != null;
+		if (last && last.expected === expected && dot.x - last.x < crowded) {
+			last.dots.push(dot);
+		} else {
+			joined.push({ x: dot.x, expected, dots: [dot] });
+		}
+	}
+	return joined;
+}
+
 /** The first day the timeline shows. */
 export function timelineStart(now = new Date()) {
 	return new Date(monthStart(now, -monthsBack));
@@ -121,12 +144,13 @@ export function timelineRows(
 				})),
 			};
 		});
-		return rows.length > 0 ? { lab: lab.name, rows } : [];
+		return rows.length > 0 ? { lab: lab.name, rows, line: joinDots(dots) } : [];
 	});
 	return { groups, months, today: x(now.getTime()) };
 }
 
-type Row = ReturnType<typeof timelineRows>["groups"][number]["rows"][number];
+type Group = ReturnType<typeof timelineRows>["groups"][number];
+type Row = Group["rows"][number];
 
 function describe(lab: string, { family, dots }: Row) {
 	const last = dots.findLast(({ window }) => !window);
@@ -139,26 +163,48 @@ function describe(lab: string, { family, dots }: Row) {
 }
 
 /**
- * Names each dot while it is pointed at or tapped. The targets are larger than
- * the dots. Screen readers get the row's description and the table instead.
+ * Names a dot while it is pointed at or tapped. The target is larger than the
+ * dot. Screen readers get the row's description and the table instead.
  */
-function Labels({ row, y }: { row: Row; y: (lane: number) => number }) {
-	const height = row.lanes === 1 ? 24 : lane;
+function Target(props: { dots: Dot[]; x: number; y: number; height: number }) {
+	const { dots, x, y, height } = props;
+	const days = Map.groupBy(dots, ({ date }) => date);
+	return (
+		<span
+			class={`target${x < 12 ? " start" : x > 85 ? " end" : ""}`}
+			style={`block-size:${height}px;inset-block-start:${y - height / 2}px;inset-inline-start:${x.toFixed(2)}%`}
+			tabindex="-1"
+		>
+			<span class="tip">
+				{[...days].map(([date, dots]) => (
+					<>
+						{dots.map(({ name }) => name).join(", ")}
+						<small>
+							{dots[0]?.window ? "Expected" : "Released"} {formatDate(date)}
+						</small>
+					</>
+				))}
+			</span>
+		</span>
+	);
+}
+
+/** Everything a lab released and may release, on one line. */
+function LabLine({ line }: { line: Group["line"] }) {
 	return (
 		<div aria-hidden="true">
-			{row.dots.map((dot) => (
-				<span
-					class={`target${dot.x < 12 ? " start" : dot.x > 85 ? " end" : ""}`}
-					style={`block-size:${height}px;inset-block-start:${y(dot.lane) - height / 2}px;inset-inline-start:${dot.x.toFixed(2)}%`}
-					tabindex="-1"
-				>
-					<span class="tip">
-						{dot.name}
-						<small>
-							{dot.window ? "Expected" : "Released"} {formatDate(dot.date)}
-						</small>
-					</span>
-				</span>
+			<svg class="drawing" width="100%" height="32">
+				{line.map(({ x, expected }) => (
+					<circle
+						class={expected ? "open" : undefined}
+						cx={`${x.toFixed(2)}%`}
+						cy="16"
+						r="4"
+					/>
+				))}
+			</svg>
+			{line.map(({ x, dots }) => (
+				<Target dots={dots} x={x} y={16} height={24} />
 			))}
 		</div>
 	);
@@ -204,7 +250,16 @@ function TimelineRow({ lab, row }: { lab: string; row: Row }) {
 						</>
 					))}
 				</svg>
-				<Labels row={row} y={y} />
+				<div aria-hidden="true">
+					{row.dots.map((dot) => (
+						<Target
+							dots={[dot]}
+							x={dot.x}
+							y={y(dot.lane)}
+							height={row.lanes === 1 ? 24 : lane}
+						/>
+					))}
+				</div>
 			</div>
 		</div>
 	);
@@ -274,15 +329,16 @@ export function Timeline(props: {
 							{names(30)}
 						</svg>
 					</div>
-					{groups.map(({ lab, rows }) => (
-						<section>
-							<span aria-hidden="true">{lab}</span>
-							<div>
-								{rows.map((row) => (
-									<TimelineRow lab={lab} row={row} />
-								))}
-							</div>
-						</section>
+					{groups.map(({ lab, rows, line }) => (
+						<details>
+							<summary>
+								<span>{lab}</span>
+								<LabLine line={line} />
+							</summary>
+							{rows.map((row) => (
+								<TimelineRow lab={lab} row={row} />
+							))}
+						</details>
 					))}
 					<div class="months" aria-hidden="true">
 						<svg class="drawing" width="100%" height="20">
@@ -293,9 +349,9 @@ export function Timeline(props: {
 			</div>
 			<ScrollToToday today={today} />
 			<figcaption>
-				Filled dots are past releases. Open dots are expected dates, and their
-				lines run from a 25% to a 75% chance. Models without a date yet are only
-				in the list.
+				Filled dots are past releases and open dots are expected dates. Open a
+				lab to see each line of models, with a line from a 25% to a 75% chance.
+				Models without a date yet are only in the list.
 			</figcaption>
 		</figure>
 	);

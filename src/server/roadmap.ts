@@ -144,7 +144,7 @@ export const shipped: Array<{ date: string; title: string; summary: string }> =
 			date: "2026-12-30",
 			title: "A row for every line of models",
 			summary:
-				"The release timeline has a row for each line, such as Opus or Astra, and covers the past year from the labs’ own release notes.",
+				"A lab on the release timeline opens to a row for each line, such as Opus or Astra. It covers the past year from the labs’ own release notes.",
 		},
 		{
 			date: "2026-12-30",
