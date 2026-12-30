@@ -325,6 +325,11 @@ function normal(x: number) {
 	return x > 0 ? 1 - tail : tail;
 }
 
+/** The chance that a random walk from a value touches a target by the deadline. */
+export function touchChance(target: number, value: number, movement: number) {
+	return 2 * normal(-Math.abs(Math.log(target / value)) / movement);
+}
+
 /** Evenly spaced values on a logarithmic scale, including both ends. */
 function logSpace(from: number, to: number, count: number) {
 	return Array.from(
@@ -368,8 +373,6 @@ export function calculateThresholds(thresholds: ThresholdObservation[]) {
 	}
 
 	const movements = logSpace(0.02, 3, 48);
-	const touch = (target: number, value: number, movement: number) =>
-		2 * normal(-Math.abs(Math.log(target / value)) / movement);
 	// Half the bid-ask spread, so a wide quote says little about the value.
 	const noise = (threshold: ThresholdObservation) =>
 		Math.max(((threshold.ask ?? 1) - (threshold.bid ?? 0)) / 2, 0.05);
@@ -378,7 +381,7 @@ export function calculateThresholds(thresholds: ThresholdObservation[]) {
 			group.reduce(
 				(sum, threshold) =>
 					sum -
-					((touch(threshold.value, value, movement) -
+					((touchChance(threshold.value, value, movement) -
 						threshold.rawProbability) /
 						noise(threshold)) **
 						2 /
@@ -451,7 +454,11 @@ export function calculateThresholds(thresholds: ThresholdObservation[]) {
 							(sum, weight, i) =>
 								sum +
 								weight *
-									touch(threshold.value, candidate.value, movements[i] ?? 1),
+									touchChance(
+										threshold.value,
+										candidate.value,
+										movements[i] ?? 1,
+									),
 							0,
 						) / fit.total;
 					return sum + mean * candidate.weight;

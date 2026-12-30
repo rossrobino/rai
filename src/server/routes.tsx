@@ -38,6 +38,7 @@ import {
 	sinceRevision,
 	type ValuationObservation,
 } from "@/server/history";
+import { FirstDayFigure, ReleaseFigure, TargetsFigure } from "@/server/figures";
 import { getMethod, methods } from "@/server/methods";
 import {
 	fetchLadder,
@@ -186,8 +187,11 @@ export const home = Route.get("/").use(() => (
 	<Page title="Estimates from prediction markets">
 		<main id="content">
 			<header>
-				<h1>What prediction markets expect</h1>
-				<p>Rai turns market odds into plain estimates.</p>
+				<h1>Estimates from prediction markets</h1>
+				<p>
+					People bet on what happens next. Rai turns their odds into values and
+					dates.
+				</p>
 			</header>
 			<ul class="list methods">
 				<li>
@@ -221,8 +225,8 @@ export const valuations = Route.get("/valuations").use((c) => {
 	});
 	return (
 		<Page
-			title="Private-company valuations from market data"
-			description="Current private-company valuation estimates derived from public prediction-market probabilities."
+			title="Private-company valuations"
+			description="What private companies like OpenAI and Stripe may be worth today, estimated from prediction-market prices."
 		>
 			<main id="content">
 				<header>
@@ -689,7 +693,7 @@ export const api = Route.get("/api").use((c) => {
 	return c.json({
 		name: "Rai API",
 		description:
-			"Current private-company valuation estimates derived from public prediction-market data.",
+			"Estimates from public prediction-market data. The API covers private-company valuations; release dates are on the site only.",
 		units,
 		endpoints: {
 			companies: {
@@ -1641,7 +1645,8 @@ export const methodologies = Route.get("/methodology").use(() => (
 					Every estimate starts with a price. A Polymarket share that pays $1 if
 					something happens and trades at 40¢ puts the chance at about 40%. One
 					price answers one yes-or-no question. Rai reads many of them about the
-					same company or model, and finds the value or date that fits.
+					same company or model, and finds the value or date that fits. The
+					drawings below use made-up odds.
 				</p>
 				<h2>Values</h2>
 				<p>
@@ -1649,12 +1654,14 @@ export const methodologies = Route.get("/methodology").use(() => (
 					set levels by a deadline. Rai finds the value today that best explains
 					all of those odds at once.
 				</p>
+				<TargetsFigure />
 				<p>
 					Others ask what a company will be worth on its first day of trading.
 					Rai weighs each answer by its odds and discounts the result to today,
-					at 10% a year. For a company with both kinds of market, it shows the
-					average.
+					at 10% a year.
 				</p>
+				<FirstDayFigure />
+				<p>For a company with both kinds of market, Rai shows the average.</p>
 				<h2>Dates</h2>
 				<p>
 					Release markets ask whether a model will be out by each of several
@@ -1662,6 +1669,7 @@ export const methodologies = Route.get("/methodology").use(() => (
 					they rise steadily from one deadline to the next. If they never reach
 					50%, Rai says so instead of guessing.
 				</p>
+				<ReleaseFigure />
 				<h2>Precision</h2>
 				<p>
 					An exact figure or day is the middle of a range, not a promise. Many
@@ -1674,7 +1682,7 @@ export const methodologies = Route.get("/methodology").use(() => (
 				{methods.map(({ name, content }) => (
 					<li>
 						<methodology.Anchor params={{ method: name }}>
-							<span>{content.frontmatter.title}</span>
+							<span>{content.frontmatter.title}</span>{" "}
 							<small>{content.frontmatter.summary}</small>
 						</methodology.Anchor>
 					</li>
@@ -1686,7 +1694,7 @@ export const methodologies = Route.get("/methodology").use(() => (
 
 export const roadmap = Route.get("/roadmap").use(() => (
 	<Page
-		title="Public roadmap"
+		title="Roadmap"
 		description="Rai’s public roadmap for prediction-market estimates: accuracy, coverage, and the long-term Rai Stone instrument concept."
 	>
 		<main id="content">

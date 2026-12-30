@@ -41,7 +41,7 @@ export function Layout(props: {
 	const title = `${props.title} · Rai`;
 	const description =
 		props.description ??
-		"Rai turns prediction-market odds into estimates: what private companies are worth, and when the next AI models will ship.";
+		"Rai turns prediction-market odds into plain estimates, from what a company is worth to when the next AI model will ship.";
 	const image = new URL(client.url(ogFile), origin).href;
 
 	return (

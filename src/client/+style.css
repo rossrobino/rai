@@ -406,6 +406,86 @@
 			}
 		}
 
+		figure {
+			margin: var(--size-5) 0;
+		}
+
+		figcaption {
+			color: var(--muted);
+			font-size: var(--font-size-1);
+			margin-block-start: var(--size-2);
+		}
+
+		/* Drawings: one ink, with lighter shades for what supports the result. */
+		figure svg {
+			display: block;
+			overflow: visible;
+
+			path {
+				fill: none;
+				stroke: currentColor;
+				vector-effect: non-scaling-stroke;
+			}
+
+			.axis {
+				stroke: var(--line);
+			}
+
+			.line {
+				stroke-linejoin: round;
+				stroke-width: 2px;
+			}
+
+			.guide {
+				stroke: var(--muted);
+				stroke-dasharray: 3 3;
+			}
+
+			:is(.bar, .window) {
+				fill: var(--line);
+				stroke: none;
+			}
+
+			.window {
+				opacity: 0.5;
+			}
+
+			/* The ring keeps a point apart from the line under it. */
+			circle {
+				fill: currentColor;
+				stroke: var(--background);
+				stroke-width: 2px;
+			}
+
+			.open {
+				fill: var(--background);
+				stroke: currentColor;
+			}
+
+			text {
+				fill: currentColor;
+				font-family: var(--font-family-mono);
+				font-size: 12px;
+				text-anchor: middle;
+			}
+
+			.quiet {
+				fill: var(--muted);
+			}
+
+			.result {
+				font-weight: 600;
+			}
+
+			.start {
+				text-anchor: start;
+			}
+
+			.end {
+				text-anchor: end;
+			}
+		}
+
 		.katex-display {
 			margin-block: var(--size-5);
 			overflow: auto hidden;

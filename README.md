@@ -1,8 +1,8 @@
 # Rai
 
-Rai is an open-source research interface that turns public Polymarket prices into
-estimates: what private companies are worth, and when the next AI models will
-ship.
+Rai is an open-source site that turns prediction-market odds into plain
+estimates. Today it covers what private companies are worth and when the next AI
+models will ship.
 
 The MVP intentionally uses one external market-data source: Polymarket. It
 stores one daily valuation observation in Turso so changes can be inspected over
