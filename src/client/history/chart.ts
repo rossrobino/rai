@@ -8,6 +8,7 @@ import {
 } from "echarts/components";
 import { init, use } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
+import { date, day, resolve, shortDate, toggle } from "./shared";
 
 use([
 	EffectScatterChart,
@@ -35,25 +36,12 @@ type Point = {
 type View = "valuation" | "performance";
 type Range = "week" | "max";
 
-const day = 86_400_000;
 const money = new Intl.NumberFormat("en-US", {
 	style: "currency",
 	currency: "USD",
 	notation: "compact",
 	maximumFractionDigits: 2,
 });
-const date = new Intl.DateTimeFormat("en-US", {
-	timeZone: "America/New_York",
-	month: "short",
-	day: "numeric",
-	year: "2-digit",
-});
-const shortDate = new Intl.DateTimeFormat("en-US", {
-	timeZone: "America/New_York",
-	month: "short",
-	day: "numeric",
-});
-
 function format(value: number) {
 	return money.format(value * 1_000_000);
 }
@@ -89,26 +77,6 @@ function select(points: Point[], range: Range) {
 	return points.filter(
 		(point) => new Date(point.observedAt).getTime() >= latest - 7 * day,
 	);
-}
-
-function resolve(element: HTMLElement, token: string) {
-	const color = element.style.color;
-	element.style.color = `var(${token})`;
-	const value = getComputedStyle(element).color;
-	element.style.color = color;
-	return value;
-}
-
-function toggle(buttons: NodeListOf<HTMLButtonElement>, value: string) {
-	for (const button of buttons) {
-		button.setAttribute(
-			"aria-pressed",
-			String(
-				button.dataset.historyView === value ||
-					button.dataset.historyRange === value,
-			),
-		);
-	}
 }
 
 const placeTooltip: TooltipComponentPositionCallback = (

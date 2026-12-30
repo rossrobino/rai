@@ -93,7 +93,7 @@ test("the snapshot endpoint requires Vercel's bearer secret", () => {
 
 test("only pages with a chart load ECharts, and only documents load math styles", () => {
 	assert.match(loader, /import \{ render \} from "\.\/chart"/);
-	assert.equal(routes.match(/entries=\{\[historyEntry\]\}/g)?.length, 2);
+	assert.equal(routes.match(/entries=\{\[historyEntry\]\}/g)?.length, 3);
 	assert.equal(routes.match(/entries=\{\[mathEntry\]\}/g)?.length, 1);
 	assert.doesNotMatch(layout, /historyEntry|client\/history/);
 	assert.doesNotMatch(layout, /math\.css/);

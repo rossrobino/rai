@@ -126,6 +126,78 @@ export function peerIndex(runs: PeerRun[]) {
 	});
 }
 
+/** Marks the first day recorded with new methods. */
+export function markRevisions(buckets: string[]) {
+	return buckets.map(
+		(bucket, i) =>
+			bucket >= methodRevision &&
+			(buckets[i - 1] ?? methodRevision) < methodRevision,
+	);
+}
+
+/**
+ * Aligns every company's recorded values, set to 100 at its first one, with the
+ * index of all of them. A method change does not count as a change in value.
+ */
+export function buildIndex(runs: (PeerRun & { observedAt: string })[]) {
+	const round = (value: number) => Math.round(value * 100) / 100;
+	const slugs = [
+		...new Set(runs.flatMap(({ values }) => values.map((v) => v.companyId))),
+	];
+	return {
+		dates: runs.map(({ observedAt }) => observedAt),
+		/** Position of the first day recorded with new methods. */
+		revision: runs.findIndex(({ revised }, i) => revised && i > 0),
+		index: peerIndex(runs).map(({ value }) =>
+			value == null ? null : round(value),
+		),
+		companies: slugs.map((slug) => {
+			let scale: number | undefined;
+			let previous: number | undefined;
+			const values = runs.map(({ values, revised }) => {
+				const value = values.find((v) => v.companyId === slug)?.value;
+				if (value == null || !(value > 0)) return null;
+				if (scale == null) scale = 100 / value;
+				else if (revised && previous) scale *= previous / value;
+				previous = value;
+				return round(value * scale);
+			});
+			return { slug, values };
+		}),
+	};
+}
+
+export type IndexHistory = ReturnType<typeof buildIndex>;
+
+/** Returns the daily index of all recorded companies and each one's line. */
+export async function getIndexHistory(limit = 365, db = getDatabase()) {
+	const recent = db
+		.select({ id: valuationRuns.id })
+		.from(valuationRuns)
+		.orderBy(desc(valuationRuns.bucket))
+		.limit(limit);
+	const rows = await db
+		.select({
+			bucket: valuationRuns.bucket,
+			observedAt: valuationRuns.observedAt,
+			companyId: valuationSnapshots.companyId,
+			value: valuationSnapshots.value,
+		})
+		.from(valuationSnapshots)
+		.innerJoin(valuationRuns, eq(valuationSnapshots.runId, valuationRuns.id))
+		.where(inArray(valuationRuns.id, recent))
+		.orderBy(asc(valuationRuns.bucket));
+	const days = [...Map.groupBy(rows, ({ bucket }) => bucket)];
+	const revised = markRevisions(days.map(([bucket]) => bucket));
+	return buildIndex(
+		days.map(([, values], i) => ({
+			observedAt: values[0]?.observedAt.toISOString() ?? "",
+			revised: revised[i],
+			values,
+		})),
+	);
+}
+
 /** Keeps the points recorded since the methods last changed. */
 export function sinceRevision<Point extends { revised: boolean }>(
 	points: Point[],
@@ -398,11 +470,7 @@ export async function getValuationHistory(
 	const grouped = Map.groupBy(inputs, (input) => input.snapshotId);
 	const companies = Map.groupBy(peers, (peer) => peer.runId);
 	const ordered = snapshots.reverse();
-	const revised = ordered.map(
-		({ bucket }, i) =>
-			bucket >= methodRevision &&
-			(ordered[i - 1]?.bucket ?? methodRevision) < methodRevision,
-	);
+	const revised = markRevisions(ordered.map(({ bucket }) => bucket));
 	const benchmark = peerIndex(
 		ordered.map((snapshot, i) => ({
 			observedAt: snapshot.observedAt.toISOString(),
