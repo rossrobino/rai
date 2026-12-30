@@ -6,9 +6,9 @@ const monthsBack = 5;
 const monthsAhead = 6;
 
 /** Vertical distance between dots that would otherwise overlap, in pixels. */
-const lane = 10;
+const lane = 12;
 /** Dots closer than this share of the width go into separate lanes. */
-const crowded = 2.4;
+const crowded = 3.5;
 
 const list = new Intl.ListFormat("en-US");
 
@@ -102,6 +102,32 @@ function describe({ lab, dots }: Row) {
 		.trim();
 }
 
+/**
+ * Names each dot while it is pointed at or tapped. The targets are larger than
+ * the dots. Screen readers get the row's description and the table instead.
+ */
+function Labels({ row, y }: { row: Row; y: (lane: number) => number }) {
+	const height = row.lanes === 1 ? 28 : lane;
+	return (
+		<div aria-hidden="true">
+			{row.dots.map((dot) => (
+				<span
+					class={dot.x < 20 ? "start" : dot.x > 65 ? "end" : undefined}
+					style={`block-size:${height}px;inset-block-start:${y(dot.lane) - height / 2}px;inset-inline-start:${dot.x.toFixed(2)}%`}
+					tabindex="-1"
+				>
+					<span>
+						{dot.name}
+						<small>
+							{dot.window ? "Expected" : "Released"} {formatDate(dot.date)}
+						</small>
+					</span>
+				</span>
+			))}
+		</div>
+	);
+}
+
 /** What each lab released lately and may release next, on a shared time axis. */
 export function Timeline(props: {
 	past: PastRelease[];
@@ -132,48 +158,44 @@ export function Timeline(props: {
 				return (
 					<div>
 						<span aria-hidden="true">{row.lab}</span>
-						<svg
-							class="drawing"
-							role="img"
-							aria-label={describe(row)}
-							width="100%"
-							height={height}
-						>
-							<line class="axis" x1="0" x2="100%" y1={height} y2={height} />
-							<line
-								class="guide"
-								x1={`${today}%`}
-								x2={`${today}%`}
-								y1="0"
-								y2={height}
-							/>
-							{row.dots.map(({ window, lane }) =>
-								window ? (
-									<line
-										class="range"
-										x1={`${window[0]}%`}
-										x2={`${window[1]}%`}
-										y1={y(lane)}
-										y2={y(lane)}
-									/>
-								) : null,
-							)}
-							{row.dots.map((dot) => (
-								<g>
-									<title>
-										{dot.window
-											? `${dot.name}, expected ${formatDate(dot.date)}`
-											: `${dot.name}, released ${formatDate(dot.date)}`}
-									</title>
+						<div>
+							<svg
+								class="drawing"
+								role="img"
+								aria-label={describe(row)}
+								width="100%"
+								height={height}
+							>
+								<line class="axis" x1="0" x2="100%" y1={height} y2={height} />
+								<line
+									class="guide"
+									x1={`${today}%`}
+									x2={`${today}%`}
+									y1="0"
+									y2={height}
+								/>
+								{row.dots.map(({ window, lane }) =>
+									window ? (
+										<line
+											class="range"
+											x1={`${window[0]}%`}
+											x2={`${window[1]}%`}
+											y1={y(lane)}
+											y2={y(lane)}
+										/>
+									) : null,
+								)}
+								{row.dots.map((dot) => (
 									<circle
 										class={dot.window ? "open" : undefined}
 										cx={`${dot.x}%`}
 										cy={y(dot.lane)}
 										r="4"
 									/>
-								</g>
-							))}
-						</svg>
+								))}
+							</svg>
+							<Labels row={row} y={y} />
+						</div>
 					</div>
 				);
 			})}

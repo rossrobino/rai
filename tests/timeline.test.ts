@@ -193,5 +193,7 @@ test("each lab's row is described in words", async () => {
 		markup,
 		/aria-label="OpenAI last released Sol and Luna on Sep 22, 2026\. Next may be Model 2\+, around Jan \d+, 2027\."/,
 	);
+	assert.match(markup, /Luna\s*<small>\s*Released Sep 22, 2026/);
+	assert.match(markup, /Model 2\+\s*<small>\s*Expected Jan \d+, 2027/);
 	assert.doesNotMatch(markup, /NaN|undefined/);
 });
