@@ -2,15 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { Render } from "ovr";
 import { jsx } from "ovr/jsx-runtime";
+import { releaseHistory } from "../src/server/release-history";
 import { parsePastRelease } from "../src/server/polymarket";
 import {
 	estimateRelease,
+	labs,
 	mergeReleases,
+	releaseFamily,
 	releaseNotes,
+	releaseVersion,
 	type Release,
 } from "../src/server/releases";
 import {
 	assignLanes,
+	assignVersions,
 	Timeline,
 	timelineRows,
 	timelineStart,
@@ -141,13 +146,85 @@ test("one release reported by several markets is listed once", () => {
 	);
 });
 
-test("the timeline places releases on a shared axis around today", () => {
-	assert.equal(timelineStart(now).toISOString(), "2026-07-01T00:00:00.000Z");
-	const { rows, months, today } = timelineRows(
+test("markets do not repeat a release that is already known", () => {
+	const known = [
+		{ name: "Gemini 3.6 Flash", lab: "google", date: "2026-07-21" },
+		{ name: "Gemini 3.5 Flash-Lite", lab: "google", date: "2026-07-21" },
+		{ name: "Qwen3.8-Flash", lab: "alibaba", date: "2026-08-26" },
+		{ name: "Muse Wonder", lab: "meta", date: "2026-10-12" },
+	];
+	const names = mergeReleases(
 		[
-			{ name: "Old", lab: "openai", date: "2026-06-30" },
-			{ name: "A", lab: "openai", date: "2026-09-22" },
-			{ name: "B", lab: "openai", date: "2026-09-22" },
+			// Confirmed two days late, under a code name, and a new release.
+			{ name: "Alibaba Qwen Flash 3.8+", lab: "alibaba", date: "2026-08-28" },
+			{ name: "Meta's Watermelon", lab: "meta", date: "2026-10-12" },
+			{ name: "Muse Spark 1.4+", lab: "meta", date: "2027-02-01" },
+		],
+		known,
+	).map(({ name }) => name);
+	assert.deepEqual(names, [
+		"Muse Spark 1.4+",
+		"Muse Wonder",
+		"Qwen3.8-Flash",
+		"Gemini 3.5 Flash-Lite",
+		"Gemini 3.6 Flash",
+	]);
+});
+
+test("the release history has valid labs, days, and unique models", () => {
+	const seen = new Set<string>();
+	for (const { name, lab, date } of releaseHistory) {
+		assert.ok(
+			labs.some(({ slug }) => slug === lab),
+			lab,
+		);
+		assert.equal(new Date(date).toISOString().slice(0, 10), date);
+		assert.ok(date >= "2026-01-01" && date <= "2026-12-30", name);
+		assert.ok(!seen.has(name), name);
+		seen.add(name);
+	}
+});
+
+test("each model belongs to a line of its lab", () => {
+	const family = (name: string, slug: string) => {
+		const lab = labs.find((lab) => lab.slug === slug);
+		assert.ok(lab);
+		return releaseFamily(name, lab);
+	};
+	assert.equal(family("Claude Opus 5.7+", "anthropic"), "Opus");
+	assert.equal(family("Claude 6", "anthropic"), "Claude");
+	assert.equal(family("GPT-6.3 Astra", "openai"), "Astra");
+	assert.equal(family("GPT-5.3-Codex", "openai"), "GPT");
+	assert.equal(family("Gemini 3.5 Flash-Lite", "google"), "Flash-Lite");
+	assert.equal(family("Gemini Flash 3.9+", "google"), "Flash");
+	assert.equal(family("General-purpose Gemini", "google"), "Gemini");
+	assert.equal(family("Kimi K3.1 Pro Highspeed", "moonshot"), "Pro");
+	assert.equal(family("MAI-Thinking-1", "microsoft"), "MAI");
+	// A line that Rai has not seen before is named after the model.
+	assert.equal(family("Gemini Krypton", "google"), "Krypton");
+});
+
+test("versions label the dots that have room", () => {
+	assert.equal(releaseVersion("Claude Opus 5.7+"), "5.7+");
+	assert.equal(releaseVersion("DeepSeek-V4.1-Flash-1017"), "4.1");
+	assert.equal(releaseVersion("Gemini Helium"), "");
+	assert.deepEqual(
+		assignVersions([
+			{ x: 10, name: "GPT-5.6 Sol" },
+			{ x: 48, name: "GPT-6 Sol" },
+			{ x: 49, name: "GPT-6.1 Sol" },
+		]),
+		["5.6", "", "6.1"],
+	);
+});
+
+test("the timeline places releases on a shared axis around today", () => {
+	assert.equal(timelineStart(now).toISOString(), "2026-01-01T00:00:00.000Z");
+	const { groups, months, today } = timelineRows(
+		[
+			{ name: "Old", lab: "openai", date: "2025-12-31" },
+			{ name: "GPT-6 Sol", lab: "openai", date: "2026-09-22" },
+			{ name: "GPT-6 Sol 2", lab: "openai", date: "2026-09-22" },
 		],
 		[
 			upcoming("openai", [
@@ -160,16 +237,18 @@ test("the timeline places releases on a shared axis around today", () => {
 	);
 	assert.deepEqual(
 		months.map(({ label }) => label).join(" "),
-		"Jul Aug Sep Oct Nov Dec Jan Feb Mar Apr May Jun",
+		"2026 Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec 2027 Feb Mar Apr May Jun",
 	);
-	// Meta has no dot, because its only model has no expected date.
+	// Meta has no row, because its only model has no expected date.
 	assert.deepEqual(
-		rows.map(({ lab }) => lab),
-		["OpenAI"],
+		groups.map(({ lab, rows }) => [lab, rows.map(({ family }) => family)]),
+		[["OpenAI", ["GPT", "Sol"]]],
 	);
-	const [a, b, next] = rows[0]?.dots ?? [];
+	const [gpt, sol] = groups[0]?.rows ?? [];
+	const [a, b] = sol?.dots ?? [];
 	assert.equal(a?.x, b?.x);
 	assert.notEqual(a?.lane, b?.lane);
+	const next = gpt?.dots[0];
 	assert.ok(a && next?.window && a.x < today && next.x > today);
 	assert.ok(next.window[0] < next.x && next.window[1] > next.x);
 });
@@ -178,22 +257,27 @@ test("dots that would overlap use separate lanes", () => {
 	assert.deepEqual(assignLanes([10, 10, 11, 20, 50]), [0, 1, 2, 0, 0]);
 });
 
-test("each lab's row is described in words", async () => {
+test("each row is described in words", async () => {
 	const markup = await new Render({
 		markup: jsx(Timeline, {
 			now,
 			past: [
-				{ name: "Sol", lab: "openai", date: "2026-09-22" },
-				{ name: "Luna", lab: "openai", date: "2026-09-22" },
+				{ name: "GPT-6 Sol", lab: "openai", date: "2026-09-22" },
+				{ name: "GPT-6 Luna", lab: "openai", date: "2026-09-22" },
 			],
-			upcoming: [upcoming("openai", [["2027-01-31", 0.6]])],
+			upcoming: [
+				{
+					...upcoming("openai", [["2027-01-31", 0.6]]),
+					name: "GPT Sol 6.3+",
+				},
+			],
 		}),
 	}).string();
 	assert.match(
 		markup,
-		/aria-label="OpenAI last released Sol and Luna on Sep 22, 2026\. Next may be Model 2\+, around Jan \d+, 2027\."/,
+		/aria-label="OpenAI Sol: last released GPT-6 Sol on Sep 22, 2026; next may be GPT Sol 6\.3\+, around Jan \d+, 2027\."/,
 	);
 	assert.match(markup, /Luna\s*<small>\s*Released Sep 22, 2026/);
-	assert.match(markup, /Model 2\+\s*<small>\s*Expected Jan \d+, 2027/);
+	assert.match(markup, /GPT Sol 6\.3\+\s*<small>\s*Expected Jan \d+, 2027/);
 	assert.doesNotMatch(markup, /NaN|undefined/);
 });

@@ -1,16 +1,23 @@
+import { Render } from "ovr";
 import { formatDate } from "@/server/model";
-import { labs, type PastRelease, type Release } from "@/server/releases";
+import {
+	labs,
+	releaseFamily,
+	releaseVersion,
+	type PastRelease,
+	type Release,
+} from "@/server/releases";
 
 /** How much of the timeline is past and future, in months. */
-const monthsBack = 5;
+const monthsBack = 11;
 const monthsAhead = 6;
 
 /** Vertical distance between dots that would otherwise overlap, in pixels. */
-const lane = 12;
+const lane = 10;
 /** Dots closer than this share of the width go into separate lanes. */
-const crowded = 3.5;
-
-const list = new Intl.ListFormat("en-US");
+const crowded = 1.2;
+/** Share of the width that one character of a version takes up. */
+const character = 0.8;
 
 /** The first moment of a month relative to a date's own month. */
 function monthStart(date: Date, offset: number) {
@@ -28,12 +35,30 @@ export function assignLanes(positions: number[]) {
 	});
 }
 
+/** Drops the versions that have no room, keeping the later one of two. */
+export function assignVersions(dots: Array<{ x: number; name: string }>) {
+	let edge = Infinity;
+	return dots
+		.toReversed()
+		.map(({ x, name }) => {
+			const version = releaseVersion(name);
+			const half = ((version.length + 0.5) * character) / 2;
+			if (!version || x + half > edge) return "";
+			edge = x - half;
+			return version;
+		})
+		.reverse();
+}
+
 /** The first day the timeline shows. */
 export function timelineStart(now = new Date()) {
 	return new Date(monthStart(now, -monthsBack));
 }
 
-/** Sorts what each lab has released and may release into rows of dots. */
+/**
+ * Sorts what each lab has released and may release into rows of dots, with a
+ * row for each of the lab's lines of models.
+ */
 export function timelineRows(
 	past: PastRelease[],
 	upcoming: Release[],
@@ -48,18 +73,21 @@ export function timelineRows(
 	const months = Array.from(
 		{ length: monthsBack + monthsAhead + 1 },
 		(_, i) => {
-			const time = monthStart(now, i - monthsBack);
+			const time = new Date(monthStart(now, i - monthsBack));
+			const january = time.getUTCMonth() === 0;
 			return {
-				x: x(time),
-				label: new Date(time).toLocaleDateString("en-US", {
-					month: "short",
-					timeZone: "UTC",
-				}),
+				x: x(time.getTime()),
+				label: january
+					? String(time.getUTCFullYear())
+					: time.toLocaleDateString("en-US", {
+							month: "short",
+							timeZone: "UTC",
+						}),
 			};
 		},
 	);
 
-	const rows = labs.flatMap((lab) => {
+	const groups = labs.flatMap((lab) => {
 		const released = past
 			.filter((release) => release.lab === lab.slug && shown(release.date))
 			.map(({ name, date }) => ({ name, date, x: x(date), window: null }));
@@ -75,31 +103,39 @@ export function timelineRows(
 			};
 		});
 		const dots = [...released, ...expected].sort((a, b) => a.x - b.x);
-		if (dots.length === 0) return [];
-		const lanes = assignLanes(dots.map((dot) => dot.x));
-		return {
-			lab: lab.name,
-			lanes: Math.max(...lanes) + 1,
-			dots: dots.map((dot, i) => ({ ...dot, lane: lanes[i] ?? 0 })),
-		};
+		const families = Map.groupBy(dots, ({ name }) => releaseFamily(name, lab));
+		// The numbered line is first, and lines Rai does not know yet are last.
+		const order = new Set([lab.main, ...lab.families, ...families.keys()]);
+		const rows = [...order].flatMap((family) => {
+			const dots = families.get(family);
+			if (!dots) return [];
+			const lanes = assignLanes(dots.map((dot) => dot.x));
+			const versions = assignVersions(dots);
+			return {
+				family,
+				lanes: Math.max(...lanes) + 1,
+				dots: dots.map((dot, i) => ({
+					...dot,
+					lane: lanes[i] ?? 0,
+					version: versions[i] ?? "",
+				})),
+			};
+		});
+		return rows.length > 0 ? { lab: lab.name, rows } : [];
 	});
-	return { rows, months, today: x(now.getTime()) };
+	return { groups, months, today: x(now.getTime()) };
 }
 
-type Row = ReturnType<typeof timelineRows>["rows"][number];
+type Row = ReturnType<typeof timelineRows>["groups"][number]["rows"][number];
 
-function describe({ lab, dots }: Row) {
-	const last = dots.findLast(({ window }) => !window)?.date;
-	const latest = dots.filter(({ window, date }) => !window && date === last);
+function describe(lab: string, { family, dots }: Row) {
+	const last = dots.findLast(({ window }) => !window);
 	const next = dots.find(({ window }) => window);
-	return [
-		last
-			? `${lab} last released ${list.format(latest.map(({ name }) => name))} on ${formatDate(last)}.`
-			: `${lab} has no recent release with a market.`,
-		next ? `Next may be ${next.name}, around ${formatDate(next.date)}.` : "",
-	]
-		.join(" ")
-		.trim();
+	const parts = [
+		last ? `last released ${last.name} on ${formatDate(last.date)}` : "",
+		next ? `next may be ${next.name}, around ${formatDate(next.date)}` : "",
+	];
+	return `${lab === family ? lab : `${lab} ${family}`}: ${parts.filter(Boolean).join("; ")}.`;
 }
 
 /**
@@ -107,16 +143,16 @@ function describe({ lab, dots }: Row) {
  * the dots. Screen readers get the row's description and the table instead.
  */
 function Labels({ row, y }: { row: Row; y: (lane: number) => number }) {
-	const height = row.lanes === 1 ? 28 : lane;
+	const height = row.lanes === 1 ? 24 : lane;
 	return (
 		<div aria-hidden="true">
 			{row.dots.map((dot) => (
 				<span
-					class={dot.x < 20 ? "start" : dot.x > 65 ? "end" : undefined}
+					class={`target${dot.x < 12 ? " start" : dot.x > 85 ? " end" : ""}`}
 					style={`block-size:${height}px;inset-block-start:${y(dot.lane) - height / 2}px;inset-inline-start:${dot.x.toFixed(2)}%`}
 					tabindex="-1"
 				>
-					<span>
+					<span class="tip">
 						{dot.name}
 						<small>
 							{dot.window ? "Expected" : "Released"} {formatDate(dot.date)}
@@ -128,91 +164,134 @@ function Labels({ row, y }: { row: Row; y: (lane: number) => number }) {
 	);
 }
 
+function TimelineRow({ lab, row }: { lab: string; row: Row }) {
+	const y = (index: number) => 21 + index * lane;
+	return (
+		<div class="line">
+			<span aria-hidden="true">{row.family}</span>
+			<div>
+				<svg
+					class="drawing"
+					role="img"
+					aria-label={describe(lab, row)}
+					width="100%"
+					height={y(row.lanes - 1) + 8}
+				>
+					{row.dots.map(({ window, lane }) =>
+						window ? (
+							<line
+								class="range"
+								x1={`${window[0].toFixed(2)}%`}
+								x2={`${window[1].toFixed(2)}%`}
+								y1={y(lane)}
+								y2={y(lane)}
+							/>
+						) : null,
+					)}
+					{row.dots.map((dot) => (
+						<>
+							<circle
+								class={dot.window ? "open" : undefined}
+								cx={`${dot.x.toFixed(2)}%`}
+								cy={y(dot.lane)}
+								r="4"
+							/>
+							{dot.version ? (
+								<text aria-hidden="true" x={`${dot.x.toFixed(2)}%`} y="12">
+									{dot.version}
+								</text>
+							) : null}
+						</>
+					))}
+				</svg>
+				<Labels row={row} y={y} />
+			</div>
+		</div>
+	);
+}
+
+/** Starts a timeline that has to scroll at today instead of a year ago. */
+function ScrollToToday({ today }: { today: number }) {
+	return Render.raw({
+		markup: `<script>{const e=document.currentScript.previousElementSibling;e.scrollLeft=e.scrollWidth*${(today / 100).toFixed(3)}-e.clientWidth*.55}</script>`,
+		markdown: "",
+	});
+}
+
 /** What each lab released lately and may release next, on a shared time axis. */
 export function Timeline(props: {
 	past: PastRelease[];
 	upcoming: Release[];
 	now?: Date;
 }) {
-	const { rows, months, today } = timelineRows(
+	const { groups, months, today } = timelineRows(
 		props.past,
 		props.upcoming,
 		props.now,
 	);
-	if (rows.length === 0) return null;
+	if (groups.length === 0) return null;
 
+	const names = (y: number) =>
+		months.map(({ x, label }) => (
+			<text class="quiet start" x={`${(x + 0.3).toFixed(2)}%`} y={y}>
+				{label}
+			</text>
+		));
 	return (
 		<figure class="timeline">
-			<div aria-hidden="true">
-				<span />
-				<svg class="drawing" width="100%" height="20">
-					<text x={`${today}%`} y="12">
-						Today
-					</text>
-				</svg>
-			</div>
-			{rows.map((row) => {
-				const height = Math.max(28, row.lanes * lane + 12);
-				const y = (index: number) =>
-					height / 2 + (index - (row.lanes - 1) / 2) * lane;
-				return (
-					<div>
-						<span aria-hidden="true">{row.lab}</span>
-						<div>
-							<svg
-								class="drawing"
-								role="img"
-								aria-label={describe(row)}
-								width="100%"
-								height={height}
-							>
-								<line class="axis" x1="0" x2="100%" y1={height} y2={height} />
+			<div
+				class="scroller"
+				role="group"
+				aria-label="Release timeline"
+				tabindex="0"
+			>
+				<div>
+					<div class="grid" aria-hidden="true">
+						<svg class="drawing" width="100%" height="100%">
+							{months.map(({ x }) => (
 								<line
-									class="guide"
-									x1={`${today}%`}
-									x2={`${today}%`}
-									y1="0"
-									y2={height}
+									class="axis"
+									x1={`${x.toFixed(2)}%`}
+									x2={`${x.toFixed(2)}%`}
+									y1="18"
+									y2="100%"
 								/>
-								{row.dots.map(({ window, lane }) =>
-									window ? (
-										<line
-											class="range"
-											x1={`${window[0]}%`}
-											x2={`${window[1]}%`}
-											y1={y(lane)}
-											y2={y(lane)}
-										/>
-									) : null,
-								)}
-								{row.dots.map((dot) => (
-									<circle
-										class={dot.window ? "open" : undefined}
-										cx={`${dot.x}%`}
-										cy={y(dot.lane)}
-										r="4"
-									/>
-								))}
-							</svg>
-							<Labels row={row} y={y} />
-						</div>
+							))}
+							<line
+								class="guide"
+								x1={`${today.toFixed(2)}%`}
+								x2={`${today.toFixed(2)}%`}
+								y1="18"
+								y2="100%"
+							/>
+							<text x={`${today.toFixed(2)}%`} y="12">
+								Today
+							</text>
+						</svg>
 					</div>
-				);
-			})}
-			<div aria-hidden="true">
-				<span />
-				<svg class="drawing" width="100%" height="20">
-					{months.map(({ x, label }, i) => (
-						<text
-							class={`quiet start${i % 2 ? " minor" : ""}`}
-							x={`${x}%`}
-							y="16"
-						>
-							{label}
-						</text>
+					<div class="months" aria-hidden="true">
+						<svg class="drawing" width="100%" height="36">
+							{names(30)}
+						</svg>
+					</div>
+					{groups.map(({ lab, rows }) => (
+						<section>
+							<span aria-hidden="true">{lab}</span>
+							<div>
+								{rows.map((row) => (
+									<TimelineRow lab={lab} row={row} />
+								))}
+							</div>
+						</section>
 					))}
-				</svg>
+					<div class="months" aria-hidden="true">
+						<svg class="drawing" width="100%" height="20">
+							{names(14)}
+						</svg>
+					</div>
+				</div>
 			</div>
+			<ScrollToToday today={today} />
 			<figcaption>
 				Filled dots are past releases. Open dots are expected dates, and their
 				lines run from a 25% to a 75% chance. Models without a date yet are only

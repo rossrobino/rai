@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "bun:test";
-import { roadmapItems } from "../src/server/roadmap";
+import { roadmapItems, shipped } from "../src/server/roadmap";
 
 const routes = await readFile(
 	new URL("../src/server/routes.tsx", import.meta.url),
@@ -9,14 +9,14 @@ const routes = await readFile(
 );
 
 test("the public roadmap has unique, validated workstreams", () => {
-	assert.equal(roadmapItems.length, 10);
+	assert.equal(roadmapItems.length, 8);
 	assert.equal(
 		new Set(roadmapItems.map((item) => item.id)).size,
 		roadmapItems.length,
 	);
 	assert.deepEqual(
 		new Set(roadmapItems.map((item) => item.stage)),
-		new Set(["foundation", "coverage", "instruments", "shipped"]),
+		new Set(["foundation", "coverage", "instruments"]),
 	);
 });
 
@@ -46,4 +46,14 @@ test("the roadmap is a public OVR route in the primary navigation", () => {
 	assert.match(routes, /<roadmap\.Anchor>Roadmap<\/roadmap\.Anchor>/);
 	assert.match(routes, /title="Roadmap"/);
 	assert.match(routes, /description="Rai’s public roadmap/);
+});
+
+test("shipped work is dated and listed latest first", () => {
+	const dates = shipped.map(({ date }) => date);
+	assert.deepEqual(dates, dates.toSorted().reverse());
+	assert.equal(dates.at(-1), "2026-07-30");
+	assert.equal(new Set(shipped.map(({ title }) => title)).size, shipped.length);
+	for (const { date } of shipped) {
+		assert.equal(new Date(date).toISOString().slice(0, 10), date);
+	}
 });
