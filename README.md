@@ -68,7 +68,7 @@ does not extrapolate past the last deadline.
 - TypeScript
 - `@robino/md` with the Vite import plugin
 - `@mdit/plugin-katex` and KaTeX
-- Geist Mono, self-hosted through Fontsource
+- Geist for text and Geist Mono for figures, self-hosted through Fontsource
 - `src/client/uico.css`, a copy of [uico](https://uico.robino.dev) with a
   black-and-white theme, plus a small `+style.css`
 - native `fetch` for Polymarket’s public Gamma and Data APIs

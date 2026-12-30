@@ -1,4 +1,5 @@
 @import "katex/dist/katex.min.css";
+@import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "./uico.css";
 
@@ -6,10 +7,10 @@
 
 @layer theme {
 	:root {
+		--font-family-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
 		--font-family-mono:
 			"Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas,
 			monospace;
-		--font-family-sans: var(--font-family-mono);
 		--muted: var(--muted-foreground);
 		--line: light-dark(var(--base-200), var(--base-700));
 
@@ -25,7 +26,7 @@
 	body {
 		display: grid;
 		gap: var(--size-7);
-		font-size: 13px;
+		font-size: var(--font-size-2);
 		line-height: var(--line-height-3);
 		margin-inline: auto;
 		max-inline-size: 42rem;
@@ -115,6 +116,26 @@
 			grid-template-columns: minmax(0, 1fr);
 			scroll-margin-block-start: var(--size-5);
 		}
+	}
+
+	/* Sans is for reading. Mono is for the name, figures, dates, and labels. */
+	body > header > a,
+	.value,
+	.companies :is(li[aria-hidden], span:not(:first-child), small),
+	:is(.releases, .roadmap) :is(h2, summary span:last-child),
+	.toolbar,
+	.history-chart,
+	h2 small,
+	dd,
+	table {
+		font-family: var(--font-family-mono);
+	}
+
+	/* Geist Mono looks larger than Geist at the same size. */
+	.companies a span:last-child,
+	.releases summary span:last-child,
+	dd {
+		font-size: 13px;
 	}
 
 	h2 small,
