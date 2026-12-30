@@ -4,6 +4,7 @@ import {
 	type Outcome,
 	type ThresholdObservation,
 } from "@/server/model";
+import { releaseHistory } from "@/server/release-history";
 import {
 	distinctWords,
 	labs,
@@ -659,10 +660,13 @@ export async function fetchPastReleases(since: Date) {
 				distinctWords(b.name).size - distinctWords(a.name).size,
 		);
 	const from = since.toISOString().slice(0, 10);
-	return mergeReleases([
-		...new Map(
-			notes.map((note) => [`${note.lab} ${note.name} ${note.date}`, note]),
-		).values(),
-		...settled.map(({ name, lab, date }) => ({ name, lab, date })),
-	]).filter(({ date }) => date >= from);
+	return mergeReleases(
+		[
+			...new Map(
+				notes.map((note) => [`${note.lab} ${note.name} ${note.date}`, note]),
+			).values(),
+			...settled.map(({ name, lab, date }) => ({ name, lab, date })),
+		],
+		releaseHistory,
+	).filter(({ date }) => date >= from);
 }

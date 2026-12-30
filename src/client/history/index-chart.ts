@@ -83,6 +83,37 @@ export function render(element: HTMLElement) {
 	element.replaceChildren();
 	const chart = init(element, undefined, { renderer: "canvas" });
 
+	const dot = document.createElement("div");
+	const label = document.createElement("span");
+	const detail = document.createElement("small");
+	const title = document.createTextNode("");
+	dot.className = "chart-point";
+	dot.hidden = true;
+	label.className = "tip";
+	label.append(title, detail);
+	dot.append(label);
+	element.append(dot);
+
+	/** Marks a day on a line and names the line there. The index has no slot. */
+	function mark(slot: number | null, i: number) {
+		const values = slot == null ? index : (companies[slot] ?? []);
+		const value = values[i];
+		if (value == null) return unmark();
+		const [x = 0, y = 0] = chart.convertToPixel("grid", [times[i] ?? 0, value]);
+		title.data =
+			slot == null ? "Rai Index" : (source.companies[slot]?.name ?? "");
+		detail.textContent = `${value.toFixed(1)} · ${shortDate.format(times[i])}`;
+		const side = x < 90 ? " start" : x > element.clientWidth - 90 ? " end" : "";
+		dot.className = `chart-point${side}`;
+		dot.style.insetInlineStart = `${x}px`;
+		dot.style.insetBlockStart = `${y}px`;
+		dot.hidden = false;
+	}
+
+	function unmark() {
+		dot.hidden = true;
+	}
+
 	/** Names what is under the pointer, or the latest day when nothing is. */
 	function read(i = times.length - 1) {
 		const values: [string, number | null | undefined][] = [
@@ -175,7 +206,7 @@ export function render(element: HTMLElement) {
 						type: "line",
 						data: points(companies[i] ?? []),
 						emphasis: { disabled: true },
-						showSymbol: false,
+						symbol: "none",
 						silent: true,
 						...style(i),
 					})),
@@ -200,7 +231,7 @@ export function render(element: HTMLElement) {
 										silent: true,
 										symbol: "none",
 									},
-						showSymbol: false,
+						symbol: "none",
 						silent: true,
 						z: 3,
 					},
@@ -208,6 +239,7 @@ export function render(element: HTMLElement) {
 			},
 			true,
 		);
+		unmark();
 		read();
 	}
 
@@ -222,6 +254,7 @@ export function render(element: HTMLElement) {
 			}
 		}
 		let nearest: number | null = null;
+		let found = false;
 		let distance = 24;
 		for (const [j, values] of [index, ...companies].entries()) {
 			const value = values[i];
@@ -230,16 +263,20 @@ export function render(element: HTMLElement) {
 			const away = Math.abs((pixel ?? Infinity) - y);
 			if (away < distance) {
 				distance = away;
+				found = true;
 				// The first line is the index, which is always shown.
 				nearest = j === 0 ? null : j - 1;
 			}
 		}
 		activate(nearest);
+		if (found) mark(nearest, i);
+		else unmark();
 		read(i);
 	}
 
 	function leave() {
 		activate(null);
+		unmark();
 		read();
 	}
 
@@ -260,6 +297,7 @@ export function render(element: HTMLElement) {
 		const enter = () => {
 			onRow = true;
 			activate(i);
+			mark(i, companies[i]?.findLastIndex((value) => value != null) ?? -1);
 			read();
 		};
 		const exit = () => {
@@ -283,6 +321,7 @@ export function render(element: HTMLElement) {
 	update();
 	new ResizeObserver(() => {
 		chart.resize();
+		unmark();
 		const next = element.clientWidth < 620;
 		if (next === compact) return;
 		compact = next;

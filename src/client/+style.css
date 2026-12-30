@@ -371,6 +371,21 @@
 
 	.history-chart {
 		block-size: 20rem;
+		position: relative;
+	}
+
+	/* The point under the pointer on the index chart, with its label. */
+	.chart-point {
+		background-color: currentColor;
+		block-size: 9px;
+		border: 2px solid var(--background);
+		border-radius: 50%;
+		box-sizing: content-box;
+		inline-size: 9px;
+		pointer-events: none;
+		position: absolute;
+		transform: translate(-50%, -50%);
+		z-index: 1;
 	}
 
 	/* Drawings: one ink, with lighter shades for what supports the result. */
@@ -448,74 +463,135 @@
 		}
 	}
 
-	.timeline {
-		display: grid;
+	/* A label over the point it names, in the timeline and the index chart. */
+	.tip {
+		background-color: var(--background);
+		border: 1px solid var(--line);
+		border-radius: var(--border-radius);
 		font-size: var(--font-size-1);
-		grid-template-columns: auto minmax(0, 1fr);
-		margin: 0;
+		inset-block-end: calc(50% + 9px);
+		inset-inline-start: 50%;
+		padding: var(--size-1) var(--size-2);
+		pointer-events: none;
+		position: absolute;
+		transform: translateX(-50%);
+		white-space: nowrap;
 
-		> div {
-			align-items: center;
+		.start > & {
+			inset-inline-start: 0;
+			transform: none;
+		}
+
+		.end > & {
+			inset-inline: auto 50%;
+			transform: none;
+		}
+
+		small {
+			color: var(--muted);
+			display: block;
+			font-family: var(--font-family-mono);
+		}
+	}
+
+	/* Wider than the column of text, and scrolls sideways where it has to. */
+	.timeline {
+		--width: min(100vw - 4rem, 78rem);
+
+		font-size: var(--font-size-1);
+		inline-size: var(--width);
+		margin: 0 0 0 calc((100% - var(--width)) / 2);
+
+		.scroller {
+			overflow-x: auto;
+		}
+
+		.scroller > div {
 			column-gap: var(--size-3);
 			display: grid;
-			grid-column: 1 / -1;
+			grid-template-columns: auto auto minmax(0, 1fr);
+			min-inline-size: 58rem;
+			position: relative;
+		}
+
+		section,
+		section > div,
+		.line {
+			display: grid;
 			grid-template-columns: subgrid;
 		}
 
-		/* The drawing, with a target over each dot. */
-		> div > div {
-			position: relative;
+		section,
+		.line {
+			grid-column: 1 / -1;
+		}
 
-			> div > span {
-				inline-size: 18px;
-				outline: none;
-				position: absolute;
-				transform: translateX(-50%);
+		section {
+			border-block-start: var(--border);
+			padding-block: var(--size-1);
 
-				> span {
-					background-color: var(--background);
-					border: 1px solid var(--line);
-					border-radius: var(--border-radius);
-					inset-block-end: calc(50% + 9px);
-					inset-inline-start: 50%;
-					padding: var(--size-1) var(--size-2);
-					pointer-events: none;
-					position: absolute;
-					transform: translateX(-50%);
-					visibility: hidden;
-					white-space: nowrap;
-				}
-
-				&.start > span {
-					inset-inline-start: 0;
-					transform: none;
-				}
-
-				&.end > span {
-					inset-inline: auto 50%;
-					transform: none;
-				}
-
-				&:is(:hover, :focus) {
-					z-index: 1;
-
-					> span {
-						visibility: visible;
-					}
-				}
+			> span {
+				font-weight: 600;
+				padding-block-start: 10px;
 			}
 
-			small {
-				color: var(--muted);
-				display: block;
-				font-family: var(--font-family-mono);
+			> div {
+				grid-column: 2 / -1;
+			}
+		}
+
+		.line > span {
+			color: var(--muted);
+			padding-block-start: 10px;
+		}
+
+		.line > div {
+			position: relative;
+		}
+
+		.line text {
+			font-size: 11px;
+		}
+
+		/* The months behind every row. */
+		.grid {
+			grid-column: 3;
+			grid-row: 1 / span 99;
+			inset: 0;
+			position: absolute;
+
+			.axis {
+				opacity: 0.6;
+			}
+		}
+
+		.months {
+			grid-column: 3;
+		}
+
+		.target {
+			inline-size: 18px;
+			outline: none;
+			position: absolute;
+			transform: translateX(-50%);
+
+			> .tip {
+				visibility: hidden;
+			}
+
+			&:is(:hover, :focus) {
+				z-index: 1;
+
+				> .tip {
+					visibility: visible;
+				}
 			}
 		}
 
 		figcaption {
 			color: var(--muted);
-			grid-column: 1 / -1;
-			margin-block-start: var(--size-3);
+			margin: var(--size-3) auto 0;
+			max-inline-size: 39rem;
 		}
 	}
 
@@ -572,19 +648,47 @@
 		}
 	}
 
+	/* The lab moves above its rows, and names stay in view while scrolling. */
+	@media (max-width: 62rem) {
+		.timeline {
+			.scroller > div {
+				grid-template-columns: auto minmax(0, 1fr);
+			}
+
+			section > span {
+				grid-column: 1 / -1;
+				inset-inline-start: 0;
+				justify-self: start;
+				padding-block-start: var(--size-1);
+				position: sticky;
+			}
+
+			section > div {
+				grid-column: 1 / -1;
+			}
+
+			.line > span {
+				background-color: var(--background);
+				inset-inline-start: 0;
+				padding-inline-end: var(--size-2);
+				position: sticky;
+				z-index: 2;
+			}
+
+			:is(.grid, .months) {
+				grid-column: 2;
+			}
+		}
+	}
+
 	@media (max-width: 30rem) {
 		.toolbar p {
 			font-size: var(--font-size-1);
 			white-space: nowrap;
 		}
 
-		.timeline .minor {
-			display: none;
-		}
-
-		/* Neighboring dots are closer together here. */
-		.timeline > div > div > div > span {
-			inline-size: 12px;
+		.timeline {
+			--width: calc(100vw - 2 * var(--size-4));
 		}
 
 		body > header {

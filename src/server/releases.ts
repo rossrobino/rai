@@ -1,24 +1,110 @@
 import { monotone } from "@/server/model";
 
-/** Labs, matched to events by Polymarket tag. */
+/**
+ * Labs, matched to events by Polymarket tag. `main` names the lab's numbered
+ * line, and `families` its other lines of models in display order. A model
+ * from a new line gets a line of its own, named after the model.
+ */
 export const labs = [
-	{ slug: "anthropic", name: "Anthropic", tags: ["anthropic"] },
-	{ slug: "openai", name: "OpenAI", tags: ["openai"] },
-	{ slug: "google", name: "Google", tags: ["google"] },
-	{ slug: "spacexai", name: "SpaceXAI", tags: ["xai", "grok"] },
-	{ slug: "meta", name: "Meta", tags: ["meta"] },
-	{ slug: "deepseek", name: "DeepSeek", tags: ["deepseek"] },
-	{ slug: "alibaba", name: "Alibaba", tags: ["alibaba"] },
-	{ slug: "moonshot", name: "Moonshot AI", tags: ["moonshot"] },
-	{ slug: "zai", name: "Z.ai", tags: ["zptai"] },
-	{ slug: "mistral", name: "Mistral", tags: ["mistral"] },
-	{ slug: "microsoft", name: "Microsoft", tags: ["microsoft"] },
+	{
+		slug: "anthropic",
+		name: "Anthropic",
+		tags: ["anthropic"],
+		main: "Claude",
+		families: ["Fable", "Mythos", "Opus", "Sonnet", "Haiku"],
+	},
+	{
+		slug: "openai",
+		name: "OpenAI",
+		tags: ["openai"],
+		main: "GPT",
+		families: ["Astra", "Sol", "Terra", "Luna", "Image"],
+	},
+	{
+		slug: "google",
+		name: "Google",
+		tags: ["google"],
+		main: "Gemini",
+		// Flash-Lite comes before Flash so that its models match it first.
+		families: [
+			"Pro",
+			"Flash-Lite",
+			"Flash",
+			"Argon",
+			"Carbon",
+			"Hydrogen",
+			"Neon",
+			"Helium",
+			"Decision",
+			"Lyria",
+		],
+	},
+	{
+		slug: "spacexai",
+		name: "SpaceXAI",
+		tags: ["xai", "grok"],
+		main: "Grok",
+		families: [],
+	},
+	{
+		slug: "meta",
+		name: "Meta",
+		tags: ["meta"],
+		main: "Muse",
+		families: ["Wonder", "Spark"],
+	},
+	{
+		slug: "deepseek",
+		name: "DeepSeek",
+		tags: ["deepseek"],
+		main: "DeepSeek",
+		families: ["Pro", "Flash"],
+	},
+	{
+		slug: "alibaba",
+		name: "Alibaba",
+		tags: ["alibaba"],
+		main: "Qwen",
+		families: ["Max", "Plus", "Flash"],
+	},
+	{
+		slug: "moonshot",
+		name: "Moonshot AI",
+		tags: ["moonshot"],
+		main: "Kimi",
+		families: ["Pro", "Flash"],
+	},
+	{
+		slug: "zai",
+		name: "Z.ai",
+		tags: ["zptai"],
+		main: "GLM",
+		families: ["Flash"],
+	},
+	{
+		slug: "mistral",
+		name: "Mistral",
+		tags: ["mistral"],
+		main: "Mistral",
+		families: ["Large", "Medium", "Small"],
+	},
+	{
+		slug: "microsoft",
+		name: "Microsoft",
+		tags: ["microsoft"],
+		main: "MAI",
+		families: [],
+	},
 	{
 		slug: "ssi",
 		name: "SSI",
 		tags: ["safe-superintelligence"],
+		main: "SSI",
+		families: [],
 	},
 ];
+
+export type Lab = (typeof labs)[number];
 
 export interface ReleaseContract {
 	/** Calendar date (US Eastern) by which the model must be released. */
@@ -83,23 +169,45 @@ export function releaseNotes(rules: string) {
 	});
 }
 
-/** Words that name a lab or its main family, so they do not tell models apart. */
+/** Words that name a lab or its main line, so they do not tell models apart. */
 const shared = new Set([
-	"alibaba",
+	...labs.flatMap(({ slug, main }) => [slug, main.toLowerCase()]),
 	"class",
-	"claude",
-	"deepseek",
-	"gemini",
 	"general",
-	"google",
-	"gpt",
-	"kimi",
-	"meta",
 	"model",
-	"openai",
+	"new",
+	"next",
+	"public",
 	"purpose",
-	"qwen",
 ]);
+
+/** Words for a version of a model, not a line of its own. */
+const variants = new Set([
+	"code",
+	"codex",
+	"highspeed",
+	"instant",
+	"mini",
+	"nano",
+	"preview",
+	"thinking",
+]);
+
+/** Names the line a model belongs to, such as Opus or Astra. */
+export function releaseFamily(name: string, lab: Lab) {
+	const lower = name.toLowerCase();
+	const known = lab.families.find((family) =>
+		new RegExp(`\\b${family.toLowerCase()}\\b`).test(lower),
+	);
+	if (known) return known;
+	const word = [...distinctWords(name)].find((word) => !variants.has(word));
+	return word ? word.charAt(0).toUpperCase() + word.slice(1) : lab.main;
+}
+
+/** The version in a model's name, such as "5.6" or "5.7+". */
+export function releaseVersion(name: string) {
+	return name.match(/\d+(?:\.\d+)*\+?/)?.[0] ?? "";
+}
 
 export function distinctWords(name: string) {
 	return new Set(
@@ -109,29 +217,35 @@ export function distinctWords(name: string) {
 	);
 }
 
+/** Whether two names a few days apart can only mean the same model. */
+function sameRelease(a: PastRelease, b: PastRelease, days: number) {
+	if (a.lab !== b.lab) return false;
+	const apart = Math.abs(endOfDay(a.date) - endOfDay(b.date)) / 86_400_000;
+	if (apart > days) return false;
+	const words = distinctWords(a.name);
+	const others = distinctWords(b.name);
+	// "GPT-6" and "GPT-6 Astra" are one release.
+	return words.size === 0 || [...words].some((word) => others.has(word));
+}
+
 /**
  * Lists each release once, latest first. Several sources can report the same
  * one under different names, so earlier sources in the list win. Within a
- * source, put the more specific names first.
+ * source, put the more specific names first. Known releases are kept as they
+ * are, and markets can confirm those a few days late or under a code name.
  */
-export function mergeReleases(found: PastRelease[]) {
+export function mergeReleases(found: PastRelease[], known: PastRelease[] = []) {
 	const merged: PastRelease[] = [];
 	for (const release of found) {
-		const words = distinctWords(release.name);
-		const known = merged.some((other) => {
-			if (other.lab !== release.lab) return false;
-			const days =
-				Math.abs(endOfDay(other.date) - endOfDay(release.date)) / 86_400_000;
-			if (days > 1) return false;
-			const others = distinctWords(other.name);
-			return (
-				// "GPT-6" and "GPT-6 Astra" are one release.
-				words.size === 0 || [...words].some((word) => others.has(word))
-			);
-		});
-		if (!known) merged.push(release);
+		const listed =
+			known.some(
+				(other) =>
+					sameRelease(release, other, 3) ||
+					(release.lab === other.lab && release.date === other.date),
+			) || merged.some((other) => sameRelease(release, other, 1));
+		if (!listed) merged.push(release);
 	}
-	return merged.sort(
+	return [...known, ...merged].sort(
 		(a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name),
 	);
 }

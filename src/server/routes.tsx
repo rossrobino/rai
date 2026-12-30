@@ -49,6 +49,7 @@ import {
 	fetchTargets,
 } from "@/server/polymarket";
 import { getMethodProviders } from "@/server/providers";
+import { historySources, releaseHistory } from "@/server/release-history";
 import {
 	compareReleases,
 	estimateRelease,
@@ -56,7 +57,7 @@ import {
 	type PastRelease,
 	type Release,
 } from "@/server/releases";
-import { roadmapItems, type RoadmapItem } from "@/server/roadmap";
+import { roadmapItems, shipped, type RoadmapItem } from "@/server/roadmap";
 import { Timeline, timelineStart } from "@/server/timeline";
 import { Facts, Layout, mark } from "@/server/ui";
 
@@ -120,7 +121,6 @@ const roadmapStages: Array<{ id: RoadmapItem["stage"]; title: string }> = [
 	{ id: "foundation", title: "Measurement" },
 	{ id: "coverage", title: "Coverage" },
 	{ id: "instruments", title: "Instruments" },
-	{ id: "shipped", title: "Shipped" },
 ];
 
 const roadmapStatus = {
@@ -128,7 +128,6 @@ const roadmapStatus = {
 	candidate: "Candidate",
 	"permission-gated": "Needs permission",
 	concept: "Concept",
-	shipped: "December 2026",
 };
 
 function expose(headers: Headers) {
@@ -422,7 +421,7 @@ export const releases = Route.get("/releases").use((c) => {
 	const past = fetchPastReleases(timelineStart()).catch((error) => {
 		console.error(error);
 		skipCache(c);
-		return [];
+		return releaseHistory;
 	});
 	return (
 		<Page
@@ -512,9 +511,15 @@ async function PastReleases(props: { load: Promise<PastRelease[]> }) {
 					</table>
 				</div>
 				<p class="muted">
-					Read from Polymarket’s rules and settled markets, so a release that
-					never had a market is missing. Some dates are when the market
-					confirmed the release, up to a day or so later.
+					Most dates are from the release notes of{" "}
+					{historySources.map(({ name, url }, i) => (
+						<>
+							{i === 0 ? "" : i === historySources.length - 1 ? ", and " : ", "}
+							<a href={url}>{name}</a>
+						</>
+					))}
+					. The rest are from Wikipedia and news reports. New releases are added
+					from Polymarket, sometimes a day or so after the launch.
 				</p>
 			</details>
 		</section>
@@ -1878,7 +1883,8 @@ export const roadmap = Route.get("/roadmap").use(() => (
 			<header>
 				<h1>Roadmap</h1>
 				<p>
-					Work Rai may pursue. It is a research queue, not a release schedule.
+					Work Rai may pursue, then what has shipped. It is a research queue,
+					not a release schedule.
 				</p>
 			</header>
 			{roadmapStages.map((stage) => (
@@ -1907,6 +1913,22 @@ export const roadmap = Route.get("/roadmap").use(() => (
 					</div>
 				</section>
 			))}
+			<section class="list roadmap" id="shipped">
+				<h2>Shipped</h2>
+				<div>
+					{shipped.map(({ date, title, summary }) => (
+						<details>
+							<summary>
+								<span>{title}</span>
+								<span>{formatDate(date)}</span>
+							</summary>
+							<div class="prose">
+								<p>{summary}</p>
+							</div>
+						</details>
+					))}
+				</div>
+			</section>
 			<footer>
 				<p>Reviewed December 30, 2026.</p>
 			</footer>

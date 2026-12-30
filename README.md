@@ -62,9 +62,11 @@ tags are listed in `src/server/releases.ts`. The expected date is where the
 fitted probability crosses 50%, interpolated linearly between deadlines. Rai
 does not extrapolate past the last deadline.
 
-Past releases come from the same tag. Market rules often name the previous
-model and its date, and settled markets give the rest, so a release that never
-had a market is missing.
+Past releases in 2026 are listed in `src/server/release-history.ts`, mostly from
+the labs’ own release notes. Later ones are added from the same tag: market rules
+often name the previous model and its date, and settled markets give the rest.
+The timeline gives each line of models, such as Opus or Astra, its own row. A
+model from a line that is not in `src/server/releases.ts` gets a new row.
 
 ## Stack
 

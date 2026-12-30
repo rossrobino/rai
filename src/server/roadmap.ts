@@ -7,14 +7,8 @@ const RoadmapItemSchema = Schema.object({
 			(value) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value),
 			"Expected a lowercase, hyphenated roadmap identifier",
 		),
-	stage: Schema.enum(["foundation", "coverage", "instruments", "shipped"]),
-	status: Schema.enum([
-		"underway",
-		"candidate",
-		"permission-gated",
-		"concept",
-		"shipped",
-	]),
+	stage: Schema.enum(["foundation", "coverage", "instruments"]),
+	status: Schema.enum(["underway", "candidate", "permission-gated", "concept"]),
 	title: Schema.string().min(1),
 	summary: Schema.string().min(1),
 	points: Schema.array(Schema.string().min(1)).refine(
@@ -134,29 +128,6 @@ const result = RoadmapSchema.parse([
 			"An OpenAI Rai Stone would reference a model and position basket; it would not represent shares or ownership in OpenAI.",
 		],
 	},
-	{
-		id: "model-releases",
-		stage: "shipped",
-		status: "shipped",
-		title: "AI model release dates",
-		summary:
-			"Expected dates for the next models from the major AI labs, in chronological order.",
-		points: [
-			"New models appear when Polymarket opens a market for a lab Rai follows.",
-		],
-	},
-	{
-		id: "automatic-coverage",
-		stage: "shipped",
-		status: "shipped",
-		title: "Coverage that maintains itself",
-		summary:
-			"Rai finds companies and their markets on its own, instead of from a list kept by hand.",
-		points: [
-			"Every open deadline is used at once, so one expiring does not leave a gap.",
-			"Companies leave when they go public or lose their markets, and keep their history.",
-		],
-	},
 ]);
 
 if (result.issues) {
@@ -165,3 +136,120 @@ if (result.issues) {
 
 export const roadmapItems = result.data;
 export type RoadmapItem = (typeof roadmapItems)[number];
+
+/** What Rai has shipped, latest first, dated by when it went live. */
+export const shipped: Array<{ date: string; title: string; summary: string }> =
+	[
+		{
+			date: "2026-12-30",
+			title: "A row for every line of models",
+			summary:
+				"The release timeline has a row for each line, such as Opus or Astra, and covers the past year from the labs’ own release notes.",
+		},
+		{
+			date: "2026-12-30",
+			title: "Release timeline",
+			summary:
+				"What each AI lab released lately and may release next, on one page. Companies that are also AI labs list their upcoming models.",
+		},
+		{
+			date: "2026-12-30",
+			title: "Rai Index chart",
+			summary:
+				"Every company on the board against the average of all of them, starting at 100.",
+		},
+		{
+			date: "2026-12-30",
+			title: "Illustrated methodology",
+			summary:
+				"One page explains how every value and date is calculated, with drawings made by the same code as the estimates.",
+		},
+		{
+			date: "2026-12-30",
+			title: "Faster pages",
+			summary:
+				"Pages start to appear while their markets are still loading, and are cached for a day.",
+		},
+		{
+			date: "2026-12-30",
+			title: "New design",
+			summary:
+				"Plain black-and-white lists, a home page for every kind of estimate, and a new share image.",
+		},
+		{
+			date: "2026-12-30",
+			title: "Coverage that maintains itself",
+			summary:
+				"Rai finds companies and their markets on its own, instead of from a list kept by hand. Companies leave when they go public or lose their markets, and keep their history.",
+		},
+		{
+			date: "2026-12-30",
+			title: "Daily data checks",
+			summary:
+				"A status page lists anything that needs attention, such as a company that lost its market or a missed snapshot.",
+		},
+		{
+			date: "2026-12-30",
+			title: "Estimates that can fall",
+			summary:
+				"Values use markets on both rises and falls through 2027, so an estimate can follow a company down as well as up.",
+		},
+		{
+			date: "2026-12-30",
+			title: "AI model release dates",
+			summary:
+				"Expected dates for the next models from the major AI labs, in chronological order.",
+		},
+		{
+			date: "2026-08-11",
+			title: "QQQ benchmark",
+			summary:
+				"A company’s performance can be compared with the Nasdaq-100 fund.",
+		},
+		{
+			date: "2026-08-11",
+			title: "Rai Index comparison",
+			summary:
+				"A company’s performance can be compared with the average of the other companies.",
+		},
+		{
+			date: "2026-08-11",
+			title: "Volatility",
+			summary: "How much a company’s estimate has moved from day to day.",
+		},
+		{
+			date: "2026-08-06",
+			title: "Daily change",
+			summary:
+				"How far each estimate moved since the previous day, on the list and on company pages.",
+		},
+		{
+			date: "2026-08-06",
+			title: "Public roadmap",
+			summary: "This page.",
+		},
+		{
+			date: "2026-08-04",
+			title: "Valuation API",
+			summary:
+				"Every estimate, with its methods and market prices, as JSON at /api/companies.",
+		},
+		{
+			date: "2026-07-31",
+			title: "Daily valuation history",
+			summary:
+				"Rai records every estimate once a day and charts it on the company’s page.",
+		},
+		{
+			date: "2026-07-30",
+			title: "More companies",
+			summary:
+				"Coverage grew to more of the private companies with markets on Polymarket.",
+		},
+		{
+			date: "2026-07-30",
+			title: "Private-company valuations",
+			summary:
+				"The first version of Rai: what private companies are worth, estimated from prediction-market prices.",
+		},
+	];
