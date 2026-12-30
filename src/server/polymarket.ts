@@ -5,9 +5,13 @@ import {
 	type ThresholdObservation,
 } from "@/server/model";
 import {
+	distinctWords,
 	labs,
+	mergeReleases,
 	releaseDeadline,
 	releaseName,
+	releaseNotes,
+	type PastRelease,
 	type ReleaseContract,
 	type ReleaseMarket,
 } from "@/server/releases";
@@ -87,14 +91,20 @@ async function json(url: string, ttl = 60_000) {
 	}
 }
 
-/** Lists every open event with a tag. Pages are cached, so repeats are free. */
-async function fetchTagged(tag: string) {
+/** Lists every event with a tag. Pages are cached, so repeats are free. */
+async function fetchTagged(tag: string, options: { closedSince?: Date } = {}) {
 	const events: Record<string, unknown>[] = [];
 	const limit = 100;
 	for (let offset = 0; ; offset += limit) {
 		const url = new URL("https://gamma-api.polymarket.com/events");
 		url.searchParams.set("tag_slug", tag);
-		url.searchParams.set("closed", "false");
+		url.searchParams.set("closed", String(options.closedSince != null));
+		if (options.closedSince) {
+			url.searchParams.set(
+				"end_date_min",
+				`${options.closedSince.toISOString().slice(0, 10)}T00:00:00Z`,
+			);
+		}
 		url.searchParams.set("limit", String(limit));
 		url.searchParams.set("offset", String(offset));
 		const page = await json(url.toString());
@@ -498,14 +508,18 @@ export async function fetchTargets(
 	return targets.flat().filter((target) => target != null);
 }
 
+function eventLab(event: Record<string, unknown>) {
+	const tags = Array.isArray(event.tags)
+		? event.tags.map((tag) => (isRecord(tag) ? tag.slug : null))
+		: [];
+	return labs.find((lab) => lab.tags.some((tag) => tags.includes(tag)));
+}
+
 function parseRelease(event: unknown): ReleaseMarket | null {
 	if (!isRecord(event) || !Array.isArray(event.markets)) return null;
 	const title = optionalText(event.title);
 	const slug = optionalText(event.slug);
-	const tags = Array.isArray(event.tags)
-		? event.tags.map((tag) => (isRecord(tag) ? tag.slug : null))
-		: [];
-	const lab = labs.find((lab) => lab.tags.some((tag) => tags.includes(tag)));
+	const lab = eventLab(event);
 	// Leaves out other products, benchmark scores, and model-name markets.
 	if (
 		!title ||
@@ -553,4 +567,102 @@ export async function fetchReleaseMarkets() {
 			.map(parseRelease)
 			.filter((market): market is ReleaseMarket => market != null),
 	};
+}
+
+const easternDate = new Intl.DateTimeFormat("en-CA", {
+	year: "numeric",
+	month: "2-digit",
+	day: "2-digit",
+	timeZone: "America/New_York",
+});
+
+/**
+ * Reads the release that settled a closed "released on" or "released by" event.
+ * The first gives the day. The second only closes once the release is confirmed,
+ * which is usually the same day.
+ */
+export function parsePastRelease(event: Record<string, unknown>) {
+	const title = optionalText(event.title);
+	const lab = eventLab(event);
+	const kind = /\breleased (by|on)\b/i.exec(title ?? "")?.[1];
+	if (!title || !lab || !kind || !Array.isArray(event.markets)) return null;
+
+	const settled = event.markets
+		.filter(isRecord)
+		.filter(
+			(market) =>
+				market.closed === true &&
+				strings(market.outcomes)[0] === "Yes" &&
+				Number(strings(market.outcomePrices)[0]) > 0.99,
+		);
+	const name = releaseName(title);
+	if (kind.toLowerCase() === "on") {
+		for (const market of settled) {
+			const day = /\breleased on ([A-Z][a-z]+ \d{1,2}, \d{4})\?$/.exec(
+				optionalText(market.question) ?? "",
+			)?.[1];
+			if (day) {
+				const date = new Date(`${day} UTC`).toISOString().slice(0, 10);
+				return { exact: true, name, lab: lab.slug, date };
+			}
+		}
+		return null;
+	}
+
+	const closed = settled
+		// Polymarket writes "2026-12-11 21:06:38.14407+00".
+		.map(({ closedTime }) =>
+			new Date(
+				(optionalText(closedTime) ?? "").replace(" ", "T").slice(0, 19) + "Z",
+			).getTime(),
+		)
+		.filter(Number.isFinite);
+	return closed.length > 0
+		? {
+				exact: false,
+				name,
+				lab: lab.slug,
+				date: easternDate.format(Math.min(...closed)),
+			}
+		: null;
+}
+
+/** Finds the models that labs released since a date, latest first. */
+export async function fetchPastReleases(since: Date) {
+	// An event keeps its first end date when later deadlines are added.
+	const closedSince = new Date(since.getTime() - 90 * 86_400_000);
+	const [closed, open] = await Promise.all([
+		fetchTagged("ai-releases", { closedSince }),
+		fetchTagged("ai-releases"),
+	]);
+	// Rules give the model's real name and date, so they come first.
+	const notes = [...closed, ...open].flatMap((event) => {
+		const lab = eventLab(event);
+		const rules = new Set([
+			optionalText(event.description) ?? "",
+			...(Array.isArray(event.markets) ? event.markets : []).map((market) =>
+				isRecord(market) ? (optionalText(market.description) ?? "") : "",
+			),
+		]);
+		return lab
+			? [...rules]
+					.flatMap(releaseNotes)
+					.map((note): PastRelease => ({ ...note, lab: lab.slug }))
+			: [];
+	});
+	const settled = closed
+		.map(parsePastRelease)
+		.filter((release) => release != null)
+		.sort(
+			(a, b) =>
+				Number(b.exact) - Number(a.exact) ||
+				distinctWords(b.name).size - distinctWords(a.name).size,
+		);
+	const from = since.toISOString().slice(0, 10);
+	return mergeReleases([
+		...new Map(
+			notes.map((note) => [`${note.lab} ${note.name} ${note.date}`, note]),
+		).values(),
+		...settled.map(({ name, lab, date }) => ({ name, lab, date })),
+	]).filter(({ date }) => date >= from);
 }

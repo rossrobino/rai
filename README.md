@@ -62,6 +62,10 @@ tags are listed in `src/server/releases.ts`. The expected date is where the
 fitted probability crosses 50%, interpolated linearly between deadlines. Rai
 does not extrapolate past the last deadline.
 
+Past releases come from the same tag. Market rules often name the previous
+model and its date, and settled markets give the rest, so a release that never
+had a market is missing.
+
 ## Stack
 
 - OVR routes, server components, schemas, and streaming
@@ -161,7 +165,7 @@ metadata where numeric valuation data is returned.
 ## Routes
 
 - `/` — links to the valuations and releases pages
-- `/valuations` — current estimate for every company
+- `/valuations` — the Rai Index chart and the current estimate for every company
 - `/dashboard` — redirects to `/valuations`
 - `/companies/:name` — derived valuation and company method directory
 - `/companies/:name?method=:method` — a method’s current calculation and audit
@@ -173,7 +177,8 @@ metadata where numeric valuation data is returned.
 - `/api/status` — uncached health of the market data and daily snapshot
 - `/methodology` — how values and dates are estimated, and every method
 - `/methodology/:method` — build-time-rendered methodology document
-- `/releases` — expected AI model release dates in chronological order
+- `/releases` — a timeline of past and expected AI model releases for each lab,
+  and the expected dates in chronological order
 - `/roadmap` — public research, data-source, and product roadmap
 
 All internal links use OVR route anchors.

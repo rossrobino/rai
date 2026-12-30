@@ -41,7 +41,7 @@ export type Release = NonNullable<ReturnType<typeof estimateRelease>>;
 /** "Next Fable Model (5.3+) released by...?" becomes "Fable 5.3+". */
 export function releaseName(title: string) {
 	const name = title
-		.replace(/\s+(?:released|made available) by.*$/i, "")
+		.replace(/\s+(?:released|made available) (?:by|on).*$/i, "")
 		.replace(/\s+model(?=\s*\()/i, "")
 		.replace(/^next\s+(.*?)(?:\s+model)?$/i, "$1")
 		.replace(/[()]/g, "")
@@ -59,6 +59,81 @@ export function releaseDeadline(question: string) {
 	return Number.isFinite(date.getTime())
 		? date.toISOString().slice(0, 10)
 		: null;
+}
+
+export interface PastRelease {
+	name: string;
+	lab: string;
+	/** Calendar date (US Eastern) of the release. */
+	date: string;
+}
+
+/**
+ * Reads releases that a market's rules mention with their dates, such as
+ * "GPT-6.2 Astra (released November 17, 2026)".
+ */
+export function releaseNotes(rules: string) {
+	const notes =
+		/((?:[A-Z][\w.-]*)(?: (?:[A-Z]|\d)[\w.-]*)*) \(released (?:in public preview )?(?:on )?([A-Z][a-z]+ \d{1,2}, \d{4})\)/g;
+	return [...rules.matchAll(notes)].flatMap(([, name, day]) => {
+		const date = new Date(`${day} UTC`);
+		return name && Number.isFinite(date.getTime())
+			? { name, date: date.toISOString().slice(0, 10) }
+			: [];
+	});
+}
+
+/** Words that name a lab or its main family, so they do not tell models apart. */
+const shared = new Set([
+	"alibaba",
+	"class",
+	"claude",
+	"deepseek",
+	"gemini",
+	"general",
+	"google",
+	"gpt",
+	"kimi",
+	"meta",
+	"model",
+	"openai",
+	"purpose",
+	"qwen",
+]);
+
+export function distinctWords(name: string) {
+	return new Set(
+		(name.toLocaleLowerCase("en-US").match(/[a-z]{3,}/g) ?? []).filter(
+			(word) => !shared.has(word),
+		),
+	);
+}
+
+/**
+ * Lists each release once, latest first. Several sources can report the same
+ * one under different names, so earlier sources in the list win. Within a
+ * source, put the more specific names first.
+ */
+export function mergeReleases(found: PastRelease[]) {
+	const merged: PastRelease[] = [];
+	for (const release of found) {
+		const words = distinctWords(release.name);
+		const known = merged.some((other) => {
+			if (other.lab !== release.lab) return false;
+			const days =
+				Math.abs(endOfDay(other.date) - endOfDay(release.date)) / 86_400_000;
+			if (days > 1) return false;
+			const others = distinctWords(other.name);
+			return (
+				// "GPT-6" and "GPT-6 Astra" are one release.
+				words.size === 0 || [...words].some((word) => others.has(word))
+			);
+		});
+		if (!known) merged.push(release);
+	}
+	return merged.sort(
+		(a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name),
+	);
 }
 
 function endOfDay(date: string) {

@@ -49,7 +49,13 @@ function Figure(props: {
 }) {
 	return (
 		<figure>
-			<svg role="img" aria-label={props.label} width="100%" height={height}>
+			<svg
+				class="drawing"
+				role="img"
+				aria-label={props.label}
+				width="100%"
+				height={height}
+			>
 				<svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none">
 					<path class="axis" d={`M0 ${bottom}H100`} />
 					{props.shapes}

@@ -18,6 +18,7 @@
 		--series-2: light-dark(oklch(0.6 0 0), oklch(0.6 0 0));
 		--series-3: light-dark(oklch(0.35 0 0), oklch(0.85 0 0));
 		--series-4: light-dark(oklch(0.65 0 0), oklch(0.5 0 0));
+		--faint: light-dark(oklch(0.84 0 0), oklch(0.36 0 0));
 	}
 }
 
@@ -188,7 +189,7 @@
 			text-decoration: none;
 		}
 
-		:is(li > a, summary):hover {
+		:is(li > a, summary):is(:hover, [data-active]) {
 			background-color: var(--muted-background);
 		}
 
@@ -341,7 +342,9 @@
 	}
 
 	.toolbar {
+		align-items: baseline;
 		display: flex;
+		font-size: 13px;
 		gap: var(--size-4);
 		justify-content: space-between;
 
@@ -368,6 +371,102 @@
 
 	.history-chart {
 		block-size: 20rem;
+	}
+
+	/* Drawings: one ink, with lighter shades for what supports the result. */
+	.drawing {
+		display: block;
+		overflow: visible;
+
+		:is(path, line) {
+			fill: none;
+			stroke: currentColor;
+			vector-effect: non-scaling-stroke;
+		}
+
+		.axis {
+			stroke: var(--line);
+		}
+
+		.line {
+			stroke-linejoin: round;
+			stroke-width: 2px;
+		}
+
+		/* A likely window behind its dot. */
+		.range {
+			stroke: var(--muted);
+		}
+
+		.guide {
+			stroke: var(--muted);
+			stroke-dasharray: 3 3;
+		}
+
+		:is(.bar, .window) {
+			fill: var(--line);
+			stroke: none;
+		}
+
+		.window {
+			opacity: 0.5;
+		}
+
+		/* The ring keeps a point apart from the line under it. */
+		circle {
+			fill: currentColor;
+			stroke: var(--background);
+			stroke-width: 2px;
+		}
+
+		.open {
+			fill: var(--background);
+			stroke: currentColor;
+		}
+
+		text {
+			fill: currentColor;
+			font-family: var(--font-family-mono);
+			font-size: 12px;
+			text-anchor: middle;
+		}
+
+		.quiet {
+			fill: var(--muted);
+		}
+
+		.result {
+			font-weight: 600;
+		}
+
+		.start {
+			text-anchor: start;
+		}
+
+		.end {
+			text-anchor: end;
+		}
+	}
+
+	.timeline {
+		display: grid;
+		font-size: var(--font-size-1);
+		grid-template-columns: auto minmax(0, 1fr);
+		margin: 0;
+
+		> div {
+			align-items: center;
+			column-gap: var(--size-3);
+			display: grid;
+			grid-column: 1 / -1;
+			grid-template-columns: subgrid;
+		}
+
+		figcaption {
+			color: var(--muted);
+			grid-column: 1 / -1;
+			margin-block-start: var(--size-3);
+		}
 	}
 
 	.prose {
@@ -416,76 +515,6 @@
 			margin-block-start: var(--size-2);
 		}
 
-		/* Drawings: one ink, with lighter shades for what supports the result. */
-		figure svg {
-			display: block;
-			overflow: visible;
-
-			path {
-				fill: none;
-				stroke: currentColor;
-				vector-effect: non-scaling-stroke;
-			}
-
-			.axis {
-				stroke: var(--line);
-			}
-
-			.line {
-				stroke-linejoin: round;
-				stroke-width: 2px;
-			}
-
-			.guide {
-				stroke: var(--muted);
-				stroke-dasharray: 3 3;
-			}
-
-			:is(.bar, .window) {
-				fill: var(--line);
-				stroke: none;
-			}
-
-			.window {
-				opacity: 0.5;
-			}
-
-			/* The ring keeps a point apart from the line under it. */
-			circle {
-				fill: currentColor;
-				stroke: var(--background);
-				stroke-width: 2px;
-			}
-
-			.open {
-				fill: var(--background);
-				stroke: currentColor;
-			}
-
-			text {
-				fill: currentColor;
-				font-family: var(--font-family-mono);
-				font-size: 12px;
-				text-anchor: middle;
-			}
-
-			.quiet {
-				fill: var(--muted);
-			}
-
-			.result {
-				font-weight: 600;
-			}
-
-			.start {
-				text-anchor: start;
-			}
-
-			.end {
-				text-anchor: end;
-			}
-		}
-
 		.katex-display {
 			margin-block: var(--size-5);
 			overflow: auto hidden;
@@ -494,6 +523,15 @@
 	}
 
 	@media (max-width: 30rem) {
+		.toolbar p {
+			font-size: var(--font-size-1);
+			white-space: nowrap;
+		}
+
+		.timeline .minor {
+			display: none;
+		}
+
 		body > header {
 			column-gap: var(--size-3);
 

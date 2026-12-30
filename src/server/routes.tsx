@@ -28,6 +28,7 @@ import {
 	type Assumptions,
 } from "@/server/model";
 import {
+	getIndexHistory,
 	getLatestRun,
 	getPreviousValuation,
 	getRecordedCompanies,
@@ -36,12 +37,14 @@ import {
 	recordMarketPrices,
 	recordValuations,
 	sinceRevision,
+	type IndexHistory,
 	type ValuationObservation,
 } from "@/server/history";
 import { FirstDayFigure, ReleaseFigure, TargetsFigure } from "@/server/figures";
 import { getMethod, methods } from "@/server/methods";
 import {
 	fetchLadder,
+	fetchPastReleases,
 	fetchReleaseMarkets,
 	fetchTargets,
 } from "@/server/polymarket";
@@ -50,9 +53,11 @@ import {
 	compareReleases,
 	estimateRelease,
 	labs,
+	type PastRelease,
 	type Release,
 } from "@/server/releases";
 import { roadmapItems, type RoadmapItem } from "@/server/roadmap";
+import { Timeline, timelineStart } from "@/server/timeline";
 import { Facts, Layout, mark } from "@/server/ui";
 
 const units = {
@@ -94,7 +99,7 @@ function Page(props: {
 	return <Layout {...props} navigation={<Navigation />} />;
 }
 
-/** Draws the history chart. */
+/** Draws the history charts. */
 const historyEntry = "src/client/history/+script.ts";
 
 /** Styles formulas. */
@@ -223,8 +228,14 @@ export const valuations = Route.get("/valuations").use((c) => {
 		skipCache(c);
 		return null;
 	});
+	const history = getIndexHistory().catch((error) => {
+		console.error(error);
+		skipCache(c);
+		return null;
+	});
 	return (
 		<Page
+			entries={[historyEntry]}
 			title="Private-company valuations"
 			description="What private companies like OpenAI and Stripe may be worth today, estimated from prediction-market prices."
 		>
@@ -236,6 +247,7 @@ export const valuations = Route.get("/valuations").use((c) => {
 						prediction-market prices.
 					</p>
 				</header>
+				<ValuationIndex catalog={catalog} history={history} />
 				<CompanyList catalog={catalog} />
 				<footer>
 					<p>
@@ -275,6 +287,79 @@ async function ArchivedCompanies(props: { catalog: Promise<Catalog | null> }) {
 			))}
 			.
 		</p>
+	);
+}
+
+/** The numbers a chart draws, which agents reading the page do not need. */
+function ChartData({ value }: { value: unknown }) {
+	return Render.raw({
+		markup: `<script type="application/json">${JSON.stringify(value).replaceAll("<", "\\u003c")}</script>`,
+		markdown: "",
+	});
+}
+
+/** Shown until a chart is drawn. Agents get its description instead. */
+function ChartPlaceholder({ label }: { label: string }) {
+	return Render.raw({ markup: "<p>Loading chart…</p>", markdown: label });
+}
+
+/** Charts every company on the board against the index of all of them. */
+async function ValuationIndex(props: {
+	catalog: Promise<Catalog | null>;
+	history: Promise<IndexHistory | null>;
+}) {
+	const [catalog, history] = await Promise.all([props.catalog, props.history]);
+	const first = history?.dates[0];
+	const latest = history?.index.findLast((value) => value != null);
+	if (!catalog || !history || !first || latest == null) return null;
+
+	const companies = history.companies.flatMap(({ slug, values }) => {
+		const config = getCompany(catalog, slug);
+		return config ? { slug, name: config.name, values } : [];
+	});
+	const chart = "valuation-index-chart";
+	const label = `The Rai Index and ${companies.length} companies since ${formatDate(first)}. The index started at 100 and is now ${latest.toFixed(1)}.`;
+	return (
+		<section>
+			<div class="history-chart-panel">
+				<div class="toolbar">
+					<p data-index-readout>Rai Index {latest.toFixed(1)}</p>
+					<div role="group" aria-label="Chart timeframe">
+						<button
+							type="button"
+							aria-controls={chart}
+							aria-pressed="false"
+							data-history-range="week"
+						>
+							1W
+						</button>
+						<button
+							type="button"
+							aria-controls={chart}
+							aria-pressed="true"
+							data-history-range="max"
+						>
+							Max
+						</button>
+					</div>
+				</div>
+				<div
+					class="history-chart"
+					id={chart}
+					data-index-history
+					role="img"
+					aria-label={label}
+				>
+					<ChartPlaceholder label={label} />
+				</div>
+				<ChartData value={{ ...history, companies }} />
+			</div>
+			<p class="muted">
+				The bold line is the Rai Index: the average daily change of every
+				company, starting at 100. Point at or tap a faint line to see which
+				company it is.
+			</p>
+		</section>
 	);
 }
 
@@ -322,9 +407,8 @@ async function CompanyList(
 					<company.Anchor params={{ name: config.slug }}>
 						<span>
 							{config.name} {note ? <small>{note}</small> : null}
-						</span>
-						<span>{config.sector}</span>
-						<span>{change ?? "—"}</span>
+						</span>{" "}
+						<span>{config.sector}</span> <span>{change ?? "—"}</span>{" "}
 						<span>{value == null ? "—" : formatMoney(value, true)}</span>
 					</company.Anchor>
 				</li>
@@ -333,37 +417,47 @@ async function CompanyList(
 	);
 }
 
-export const releases = Route.get("/releases").use(() => (
-	<Page
-		title="AI model release dates"
-		description="Expected release dates for the next AI models from Anthropic, OpenAI, Google, SpaceXAI, Meta, and other labs, derived from prediction-market prices."
-	>
-		<main id="content">
-			<header>
-				<h1>AI model releases</h1>
-				<p>
-					When the next models may ship, estimated from prediction-market
-					prices. Open a model for its odds.
-				</p>
-			</header>
-			<ReleaseList />
-			<footer>
-				<p>
-					The date is when the market’s odds of a release reach 50%.{" "}
-					<methodology.Anchor
-						params={{ method: "prediction-market-release-dates" }}
-					>
-						How dates are estimated
-					</methodology.Anchor>
-				</p>
-				<p>
-					+ That version or any higher one counts. * Wide bid–ask spread, so the
-					date is less reliable.
-				</p>
-			</footer>
-		</main>
-	</Page>
-));
+export const releases = Route.get("/releases").use((c) => {
+	const upcoming = loadReleases();
+	const past = fetchPastReleases(timelineStart()).catch((error) => {
+		console.error(error);
+		skipCache(c);
+		return [];
+	});
+	return (
+		<Page
+			title="AI model release dates"
+			description="Expected release dates for the next AI models from Anthropic, OpenAI, Google, SpaceXAI, Meta, and other labs, derived from prediction-market prices."
+		>
+			<main id="content">
+				<header>
+					<h1>AI model releases</h1>
+					<p>
+						When the next models may ship, estimated from prediction-market
+						prices. Open a model for its odds.
+					</p>
+				</header>
+				<ReleaseTimeline upcoming={upcoming} past={past} />
+				<ReleaseList load={upcoming} />
+				<PastReleases load={past} />
+				<footer>
+					<p>
+						The date is when the market’s odds of a release reach 50%.{" "}
+						<methodology.Anchor
+							params={{ method: "prediction-market-release-dates" }}
+						>
+							How dates are estimated
+						</methodology.Anchor>
+					</p>
+					<p>
+						+ That version or any higher one counts. * Wide bid–ask spread, so
+						the date is less reliable.
+					</p>
+				</footer>
+			</main>
+		</Page>
+	);
+});
 
 /** Loads every open release estimate in chronological order. */
 async function loadReleases() {
@@ -377,8 +471,90 @@ async function loadReleases() {
 		: null;
 }
 
-async function ReleaseList(_props: object, c: Context) {
+async function ReleaseTimeline(props: {
+	upcoming: ReturnType<typeof loadReleases>;
+	past: Promise<PastRelease[]>;
+}) {
+	const [upcoming, past] = await Promise.all([props.upcoming, props.past]);
+	return <Timeline past={past} upcoming={upcoming?.releases ?? []} />;
+}
+
+function labName(slug: string) {
+	return labs.find((lab) => lab.slug === slug)?.name ?? "";
+}
+
+async function PastReleases(props: { load: Promise<PastRelease[]> }) {
+	const past = await props.load;
+	if (past.length === 0) return null;
+
+	return (
+		<section>
+			<details>
+				<summary>Past releases</summary>
+				<div class="table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th>Model</th>
+								<th>Lab</th>
+								<th>Released</th>
+							</tr>
+						</thead>
+						<tbody>
+							{past.map(({ name, lab, date }) => (
+								<tr>
+									<td>{name}</td>
+									<td>{labName(lab)}</td>
+									<td>{formatDate(date)}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+				<p class="muted">
+					Read from Polymarket’s rules and settled markets, so a release that
+					never had a market is missing. Some dates are when the market
+					confirmed the release, up to a day or so later.
+				</p>
+			</details>
+		</section>
+	);
+}
+
+/** Lists what is next for a company that is also an AI lab. */
+async function UpcomingModels(props: { slug: string }, c: Context) {
+	if (!labs.some(({ slug }) => slug === props.slug)) return null;
 	const loaded = await loadReleases();
+	if (!loaded) skipCache(c);
+	const dated = (loaded?.releases ?? []).filter(
+		({ lab, median }) => lab === props.slug && median,
+	);
+	if (dated.length === 0) return null;
+
+	return (
+		<section>
+			<h2>Upcoming models</h2>
+			<dl>
+				{dated.map((release) => (
+					<div>
+						<dt>{release.name}</dt>
+						<dd>{releaseDate(release)}</dd>
+					</div>
+				))}
+			</dl>
+			<p class="muted">
+				Expected dates from prediction markets.{" "}
+				<releases.Anchor>See all AI model releases</releases.Anchor>
+			</p>
+		</section>
+	);
+}
+
+async function ReleaseList(
+	props: { load: ReturnType<typeof loadReleases> },
+	c: Context,
+) {
+	const loaded = await props.load;
 	if (!loaded) {
 		skipCache(c);
 		return <p>Release markets are temporarily unavailable.</p>;
@@ -427,7 +603,7 @@ function releaseWindow(release: Release) {
 }
 
 function ReleaseEstimate({ release }: { release: Release }) {
-	const lab = labs.find(({ slug }) => slug === release.lab)?.name ?? "";
+	const lab = labName(release.lab);
 	return (
 		<details>
 			<summary>
@@ -603,6 +779,7 @@ function ArchivedCompanyPage(props: {
 				</header>
 				<p>{config.description}</p>
 				<CompanyValuationHistory config={config} history={history} />
+				<UpcomingModels slug={config.slug} />
 			</main>
 		</Page>
 	);
@@ -682,6 +859,7 @@ export const company = Route.get("/companies/:name").use(async (c) => {
 					<CompanyValuation config={config} load={load} previous={previous} />
 				</section>
 				<CompanyValuationHistory config={config} history={history} />
+				<UpcomingModels slug={config.slug} />
 				<CompanyMethods config={config} load={load} />
 			</main>
 		</Page>
@@ -1112,6 +1290,7 @@ async function CompanyValuationHistory(props: {
 	const volatility = realizedVolatility(sinceRevision(history));
 	const revision = history.find((point, i) => point.revised && i > 0);
 	const chart = `valuation-history-chart-${props.config.slug}`;
+	const label = `${props.config.name} valuation history across ${history.length} daily ${plural(history.length, "observation")}, with valuation and normalized Rai Index and QQQ performance views, from ${formatDateTime(first.observedAt)} through ${formatDateTime(latest.observedAt)}.`;
 
 	return (
 		<section>
@@ -1161,13 +1340,11 @@ async function CompanyValuationHistory(props: {
 					data-valuation-history
 					data-history-company={props.config.name}
 					role="img"
-					aria-label={`${props.config.name} valuation history across ${history.length} daily ${plural(history.length, "observation")}, with valuation and normalized Rai Index and QQQ performance views, from ${formatDateTime(first.observedAt)} through ${formatDateTime(latest.observedAt)}.`}
+					aria-label={label}
 				>
-					<p>Loading chart…</p>
+					<ChartPlaceholder label={label} />
 				</div>
-				{Render.raw({
-					markup: `<script type="application/json">${JSON.stringify(history).replaceAll("<", "\\u003c")}</script>`,
-				})}
+				<ChartData value={history} />
 			</div>
 			<p class="muted">
 				{history.length} daily {plural(history.length, "observation")} since{" "}
