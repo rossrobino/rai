@@ -201,6 +201,8 @@ test("each model belongs to a line of its lab", () => {
 	assert.equal(family("General-purpose Gemini", "google"), "Gemini");
 	assert.equal(family("Kimi K3.1 Pro Highspeed", "moonshot"), "Pro");
 	assert.equal(family("MAI-Thinking-1", "microsoft"), "MAI");
+	assert.equal(family("Ergo-1.0", "amazon"), "Ergo");
+	assert.equal(family("Nova 3+", "amazon"), "Nova");
 	// A line that Rai has not seen before is named after the model.
 	assert.equal(family("Gemini Krypton", "google"), "Krypton");
 });

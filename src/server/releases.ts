@@ -96,6 +96,13 @@ export const labs = [
 		families: [],
 	},
 	{
+		slug: "amazon",
+		name: "Amazon",
+		tags: ["amazon"],
+		main: "Ergo",
+		families: ["Nova"],
+	},
+	{
 		slug: "ssi",
 		name: "SSI",
 		tags: ["safe-superintelligence"],
