@@ -2,19 +2,18 @@ import { Render, Route, type JSX } from "ovr";
 import * as historyScript from "client:script/history";
 import polymarket from "@/assets/polymarket-icon.svg?no-inline";
 import {
-	archivedCompanies,
-	companies,
 	getArchivedCompany,
+	getCatalog,
 	getCompany,
 	getCompanyMethod,
+	graceDays,
 	type ArchivedCompany,
+	type Catalog,
 	type Company,
 	type CompanyMethod,
+	type IpoMethod,
+	type TargetMethod,
 } from "@/server/companies";
-import type {
-	PredictionIpoMethod,
-	PredictionThresholdMethod,
-} from "@/server/company-schema";
 import { fetchQqq } from "@/server/alpha-vantage";
 import {
 	calculate,
@@ -25,9 +24,12 @@ import {
 	formatMoney,
 	formatPercentChange,
 	formatProbability,
+	type Assumptions,
 } from "@/server/model";
 import {
+	getLatestRun,
 	getPreviousValuation,
+	getRecordedCompanies,
 	getValuationHistory,
 	realizedVolatility,
 	recordMarketPrices,
@@ -37,9 +39,9 @@ import {
 } from "@/server/history";
 import { getMethod, methods } from "@/server/methods";
 import {
-	fetchCompanyMarkets,
+	fetchLadder,
 	fetchReleaseMarkets,
-	fetchThresholdMarkets,
+	fetchTargets,
 } from "@/server/polymarket";
 import { getMethodProviders, getProvider } from "@/server/providers";
 import {
@@ -143,23 +145,27 @@ function expose(headers: Headers) {
 	headers.set("Access-Control-Allow-Origin", "*");
 }
 
-function board() {
+function board({ companies }: Catalog) {
 	return companies.map((config) => ({
 		config,
 		load: resolveBoard(config, false),
 	}));
 }
 
-export const home = Route.get("/", () => (
-	<Page
-		title="Private-company valuations from market data"
-		description="Current private-company valuation estimates derived from public prediction-market probabilities."
-	>
-		<HomePage />
-	</Page>
-));
+export const home = Route.get("/", async () => {
+	const catalog = await getCatalog();
+	return (
+		<Page
+			title="Private-company valuations from market data"
+			description="Current private-company valuation estimates derived from public prediction-market probabilities."
+		>
+			<HomePage catalog={catalog} />
+		</Page>
+	);
+});
 
-function HomePage() {
+function HomePage({ catalog }: { catalog: Catalog }) {
+	const { companies } = catalog;
 	return (
 		<main id="content">
 			<section class="hero shell">
@@ -187,7 +193,7 @@ function HomePage() {
 						</home.Anchor>
 					</div>
 				</div>
-				<LargestCompanyMarketCard board={board()} />
+				<LargestCompanyMarketCard board={board(catalog)} />
 			</section>
 
 			<section class="tape" aria-label="Model highlights">
@@ -263,21 +269,25 @@ async function LargestCompanyMarketCard(props: {
 	);
 }
 
-export const dashboard = Route.get("/dashboard", () => (
-	<Page
-		title="Valuation dashboard"
-		description="Polymarket-based company valuation signals, source status, and method coverage."
-	>
-		<DashboardPage />
-	</Page>
-));
+export const dashboard = Route.get("/dashboard", async () => {
+	const catalog = await getCatalog();
+	return (
+		<Page
+			title="Valuation dashboard"
+			description="Polymarket-based company valuation signals, source status, and method coverage."
+		>
+			<DashboardPage catalog={catalog} />
+		</Page>
+	);
+});
 
-function DashboardPage() {
+function DashboardPage({ catalog }: { catalog: Catalog }) {
+	const { companies, archived } = catalog;
 	const assignments = companies.flatMap((config) => config.methods);
-	const live = assignments.filter((method) => method.storage === "live").length;
+	const live = companies.filter((config) => config.methods.length > 0).length;
 	const sources = new Set(assignments.map((method) => method.data.provider))
 		.size;
-	const markets = board();
+	const markets = board(catalog);
 
 	return (
 		<main id="content">
@@ -308,7 +318,7 @@ function DashboardPage() {
 						<dd>{assignments.length}</dd>
 					</div>
 					<div>
-						<dt>{plural(live, "Live estimate", "Live estimates")}</dt>
+						<dt>{plural(live, "Live company", "Live companies")}</dt>
 						<dd>{live}</dd>
 					</div>
 					<div>
@@ -329,7 +339,8 @@ function DashboardPage() {
 						worth today. When several methods apply, the range shows where their
 						estimates differ—not a confidence interval. The 1D figure compares
 						the current estimate with the latest snapshot from an earlier US
-						Eastern calendar day.
+						Eastern calendar day. Companies are added and removed as their
+						markets open and close.
 					</p>
 				</div>
 				<div
@@ -340,18 +351,20 @@ function DashboardPage() {
 						<CompanyMarketCard config={config} load={load} daily />
 					))}
 				</div>
-				<p class="archived-companies">
-					No longer estimated:{" "}
-					{archivedCompanies.map((config, i) => (
-						<>
-							{i > 0 ? ", " : ""}
-							<company.Anchor params={{ name: config.slug }}>
-								{config.name}
-							</company.Anchor>{" "}
-							({config.reason.toLocaleLowerCase("en-US")})
-						</>
-					))}
-				</p>
+				{archived.length > 0 ? (
+					<p class="archived-companies">
+						No longer estimated:{" "}
+						{archived.map((config, i) => (
+							<>
+								{i > 0 ? ", " : ""}
+								<company.Anchor params={{ name: config.slug }}>
+									{config.name}
+								</company.Anchor>{" "}
+								({config.reason.toLocaleLowerCase("en-US")})
+							</>
+						))}
+					</p>
+				) : null}
 			</section>
 		</main>
 	);
@@ -546,14 +559,14 @@ const compactDollars = new Intl.NumberFormat("en-US", {
 type LoadedMethod =
 	| {
 			kind: "ipo";
-			method: PredictionIpoMethod;
+			method: IpoMethod;
 			current: ReturnType<typeof calculate>;
-			assumptions: PredictionIpoMethod["assumptions"];
+			assumptions: Assumptions;
 			fetchedAt?: string;
 	  }
 	| {
 			kind: "threshold";
-			method: PredictionThresholdMethod;
+			method: TargetMethod;
 			current: ReturnType<typeof calculateThresholds>;
 			fetchedAt?: string;
 	  };
@@ -568,27 +581,18 @@ function methodTitle(method: CompanyMethod) {
 	return getMethod(method.method)?.content.frontmatter.title ?? method.method;
 }
 
-function methodLabel(value: LoadedMethod) {
-	if (value.kind === "threshold") return "Valuation targets";
-	const year = value.assumptions.expectedDate.slice(0, 4);
-	return value.method.id.includes("higher")
-		? `${year} higher-strike IPO`
-		: `${year} IPO ladder`;
-}
-
-function methodHeading(value: LoadedMethod) {
-	if (value.kind === "threshold") return methodTitle(value.method);
-	const year = value.assumptions.expectedDate.slice(0, 4);
-	return `${methodTitle(value.method)} — ${year}${value.method.id.includes("higher") ? " higher-strike series" : ""}`;
+function methodLabel({ kind }: LoadedMethod) {
+	return kind === "threshold" ? "Valuation targets" : "IPO ladder";
 }
 
 function methodSummary(method: CompanyMethod) {
-	switch (method.method) {
-		case "prediction-market-ipo":
-			return `${getProvider(method.data.provider)?.name ?? method.data.provider} · ${method.data.events.length} source ${method.data.events.length === 1 ? "event" : "events"} · ${method.data.outcomes.length} outcomes`;
-		case "prediction-market-valuation-thresholds":
-			return `${getProvider(method.data.provider)?.name ?? method.data.provider} · open rise and fall targets through ${formatDate(method.data.deadline)}`;
-	}
+	const provider = getProvider(method.data.provider)?.name;
+	const dates = method.data.events
+		.map(({ deadline }) => formatDate(deadline))
+		.join(" and ");
+	return method.method === "prediction-market-ipo"
+		? `${provider} · first-day market value of an IPO by ${dates}`
+		: `${provider} · open rise and fall targets through ${dates}`;
 }
 
 function methodWeights(loaded: LoadedMethod[]) {
@@ -640,45 +644,46 @@ function stale(quote: Quote) {
 	);
 }
 
-async function loadMethod(
-	_config: Company,
-	method: CompanyMethod,
+async function loadTargets(
+	method: TargetMethod,
 	participants = true,
 ): Promise<LoadedMethod> {
-	if (method.method === "prediction-market-valuation-thresholds") {
-		const thresholds = await fetchThresholdMarkets(method, participants);
-		const current = calculateThresholds(thresholds);
-		return {
-			kind: "threshold",
-			method,
-			current,
-			fetchedAt: thresholds[0]?.fetchedAt,
-		};
-	}
-
-	const outcomes = await fetchCompanyMarkets(method);
-	const current = calculate(outcomes, method.assumptions);
+	const thresholds = await fetchTargets(method.data.events, participants);
 	return {
-		kind: "ipo",
+		kind: "threshold",
 		method,
-		current,
-		assumptions: method.assumptions,
-		fetchedAt: outcomes[0]?.fetchedAt,
+		current: calculateThresholds(thresholds),
+		fetchedAt: thresholds[0]?.fetchedAt,
 	};
 }
 
-function companyLoader(config: Company, participants = true) {
-	const cache = new Map<string, Promise<LoadedMethod>>();
-	const load = (method: CompanyMethod) => {
-		const found = cache.get(method.id);
-		if (found) return found;
-		const request = Promise.resolve().then(() =>
-			loadMethod(config, method, participants),
-		);
-		cache.set(method.id, request);
-		return request;
+async function loadMethod(
+	config: Company,
+	method: CompanyMethod,
+	participants = true,
+): Promise<LoadedMethod> {
+	if (method.id === "valuation-targets") {
+		return loadTargets(method, participants);
+	}
+
+	// Without an IPO, the company is worth what the rise and fall targets imply.
+	const targets = config.methods.find(({ id }) => id === "valuation-targets");
+	const [outcomes, current] = await Promise.all([
+		fetchLadder(method.data.events[0]),
+		targets?.id === "valuation-targets" ? loadTargets(targets, false) : null,
+	]);
+	const assumptions = {
+		discountRate: method.discountRate,
+		expectedDate: method.data.events[0].deadline,
+		noIpoCurrentValue: current ? valuationValue(current) : null,
 	};
-	return load;
+	return {
+		kind: "ipo",
+		method,
+		current: calculate(outcomes, assumptions),
+		assumptions,
+		fetchedAt: outcomes[0]?.fetchedAt,
+	};
 }
 
 function ArchivedCompanyPage({ config }: { config: ArchivedCompany }) {
@@ -704,18 +709,19 @@ function ArchivedCompanyPage({ config }: { config: ArchivedCompany }) {
 	);
 }
 
-export const company = Route.get("/companies/:name", (c) => {
-	const archived = getArchivedCompany(c.params.name);
+export const company = Route.get("/companies/:name", async (c) => {
+	const catalog = await getCatalog();
+	const archived = getArchivedCompany(catalog, c.params.name);
 	if (archived) return <ArchivedCompanyPage config={archived} />;
 
-	const config = getCompany(c.params.name);
+	const config = getCompany(catalog, c.params.name);
 	if (!config) {
 		c.res.status = 404;
 		return (
 			<Page title="Company not found">
 				<main id="content" class="shell empty-state">
 					<Eyebrow>404 · Companies</Eyebrow>
-					<h1>This company does not have a configured market ladder.</h1>
+					<h1>Rai does not cover this company.</h1>
 					<dashboard.Anchor class="button">
 						View supported companies
 					</dashboard.Anchor>
@@ -812,8 +818,9 @@ export const api = Route.get("/api", (c) => {
 	});
 });
 
-export const apiCompanies = Route.get("/api/companies", (c) => {
+export const apiCompanies = Route.get("/api/companies", async (c) => {
 	expose(c.res.headers);
+	const { companies } = await getCatalog();
 	return c.json({
 		companies: companies.map((config) => ({
 			id: config.id,
@@ -842,9 +849,10 @@ export const apiCompanies = Route.get("/api/companies", (c) => {
 
 export const apiCompany = Route.get("/api/companies/:name", async (c) => {
 	expose(c.res.headers);
-	const config = getCompany(c.params.name);
+	const catalog = await getCatalog();
+	const config = getCompany(catalog, c.params.name);
 	if (!config) {
-		const archived = getArchivedCompany(c.params.name);
+		const archived = getArchivedCompany(catalog, c.params.name);
 		return archived
 			? c.json({ error: archived.description }, 410)
 			: c.json({ error: "Company not found." }, 404);
@@ -894,6 +902,9 @@ export const apiCompany = Route.get("/api/companies/:name", async (c) => {
 					error instanceof Error
 						? error.message
 						: "The company valuation is unavailable.",
+				lastEstimate: config.last
+					? { value: config.last.value, observedAt: config.last.observedAt }
+					: null,
 			},
 			502,
 		);
@@ -904,7 +915,7 @@ export const apiCalculation = Route.get(
 	"/api/companies/:name/methods/:method",
 	async (c) => {
 		expose(c.res.headers);
-		const config = getCompany(c.params.name);
+		const config = getCompany(await getCatalog(), c.params.name);
 		const method = config
 			? getCompanyMethod(config, c.params.method)
 			: undefined;
@@ -926,7 +937,7 @@ export const apiCalculation = Route.get(
 				method: {
 					id: method.id,
 					type: method.method,
-					title: methodHeading(loaded),
+					title: methodTitle(loaded.method),
 					provider: method.data.provider,
 					configuration: method,
 				},
@@ -954,11 +965,10 @@ export const apiCalculation = Route.get(
 );
 
 async function loadBoard(config: Company, participants = true) {
-	const load = companyLoader(config, participants);
 	const results = await Promise.all(
 		config.methods.map(async (method) => {
 			try {
-				return await load(method);
+				return await loadMethod(config, method, participants);
 			} catch {
 				return null;
 			}
@@ -990,6 +1000,7 @@ async function loadBoard(config: Company, participants = true) {
 }
 
 async function collectValuations() {
+	const { companies } = await getCatalog();
 	const observations: ValuationObservation[] = [];
 	const failures: string[] = [];
 	for (let i = 0; i < companies.length; i += 4) {
@@ -1103,16 +1114,17 @@ async function resolveBoard(config: Company, participants = true) {
 }
 
 function sourceMode(config: Company) {
-	const live = config.methods.filter(
-		(method) => method.storage === "live",
-	).length;
-	if (live === config.methods.length) {
-		return { label: "Market live", class: "live" };
-	}
-	if (live === 0) {
-		return { label: "Dated sources", class: "dated" };
-	}
-	return { label: "Mixed sources", class: "mixed" };
+	return config.methods.length > 0
+		? { label: "Market live", class: "live" }
+		: { label: "Last estimate", class: "dated" };
+}
+
+/** Whether only IPO odds, and no current-value market, support the estimate. */
+function ipoOnly(config: Company) {
+	return (
+		config.methods.length > 0 &&
+		config.methods.every(({ id }) => id === "ipo-ladder")
+	);
 }
 
 function companyTransition(config: Company) {
@@ -1177,6 +1189,23 @@ async function CompanyMarketValue({
 		? getPreviousValuation(config.id).catch(() => undefined)
 		: undefined;
 	const result = await load;
+	if (!result.value && config.last) {
+		return (
+			<div class="market-card-value">
+				<p>
+					<span>Last estimated valuation</span>
+					<small>Not current</small>
+				</p>
+				<div class="valuation-card-estimate">
+					<strong>{formatMoney(config.last.value, true)}</strong>
+				</div>
+				<div class="market-card-meta">
+					<small>From {formatDateTime(config.last.observedAt)}</small>
+					<b aria-hidden="true">↗</b>
+				</div>
+			</div>
+		);
+	}
 	if (!result.value) {
 		return (
 			<div class="market-card-value unavailable">
@@ -1196,9 +1225,11 @@ async function CompanyMarketValue({
 				<small>
 					{failed > 0
 						? "Partial estimate"
-						: loaded.length === 1
-							? "One estimate"
-							: `${loaded.length} estimates combined`}
+						: ipoOnly(config)
+							? "IPO odds only · lower confidence"
+							: loaded.length === 1
+								? "One estimate"
+								: `${loaded.length} estimates combined`}
 				</small>
 			</p>
 			<div class="valuation-card-estimate">
@@ -1506,6 +1537,22 @@ async function CompanyValuationValue(props: {
 }) {
 	const previous = getPreviousValuation(props.config.id).catch(() => undefined);
 	const result = await props.load;
+	const { last } = props.config;
+	if (!result.value && last) {
+		return (
+			<div>
+				<Eyebrow>Last estimated valuation</Eyebrow>
+				<div class="company-valuation-estimate">
+					<strong>{formatMoney(last.value, true)}</strong>
+				</div>
+				<p>
+					From {formatDateTime(last.observedAt)}. No usable market is available
+					right now. If none returns within {graceDays} days of that estimate,
+					Rai will stop estimating {props.config.name}.
+				</p>
+			</div>
+		);
+	}
 	if (!result.value) {
 		return (
 			<p class="company-valuation-unavailable">
@@ -1535,9 +1582,11 @@ async function CompanyValuationValue(props: {
 					<DailyChange current={estimate.value} previous={previous} />
 				</div>
 				<p>
-					{estimate.methods === 1
-						? `A market-derived estimate of what ${props.config.name} may be worth today. The full calculation and assumptions are shown below.`
-						: `Rai combines ${estimate.methods} market-derived estimates into this current valuation.`}
+					{ipoOnly(props.config)
+						? `A lower-confidence estimate based only on what ${props.config.name} may be worth after an IPO. Companies tend to go public when they are doing well, so it probably reads high.`
+						: estimate.methods === 1
+							? `A market-derived estimate of what ${props.config.name} may be worth today. The full calculation and assumptions are shown below.`
+							: `Rai combines ${estimate.methods} market-derived estimates into this current valuation.`}
 				</p>
 			</div>
 			<dl>
@@ -1668,7 +1717,7 @@ async function CompanyMethods(props: {
 						>
 							<span>{String(i + 1).padStart(2, "0")}</span>
 							<div>
-								<strong>{methodHeading(value)}</strong>
+								<strong>{methodTitle(value.method)}</strong>
 								<small>
 									{formatMoney(valuationValue(value), true)} ·{" "}
 									{formatProbability(weight)} of combined estimate
@@ -1695,9 +1744,9 @@ async function CompanyMethods(props: {
 								Method {String(i + 1).padStart(2, "0")} ·{" "}
 								{value.method.family.replaceAll("-", " ")}
 							</Eyebrow>
-							<h2>{methodHeading(value)}</h2>
+							<h2>{methodTitle(value.method)}</h2>
 							<p>{methodSummary(value.method)}</p>
-							<nav aria-label={`${methodHeading(value)} resources`}>
+							<nav aria-label={`${methodTitle(value.method)} resources`}>
 								<methodology.Anchor params={{ method: value.method.method }}>
 									Read methodology <span aria-hidden="true">↗</span>
 								</methodology.Anchor>
@@ -1755,22 +1804,27 @@ function IpoAnalysis(props: {
 	const { config, value } = props;
 	const { current, assumptions } = value;
 
+	const lowRate = assumptions.discountRate / 2;
+	const highRate = assumptions.discountRate * 2;
 	const lowPresent = calculate(current.outcomes, {
 		...assumptions,
-		discountRate: assumptions.uncertainty.discountRateLow,
+		discountRate: lowRate,
 	}).presentImpliedValue;
 	const highPresent = calculate(current.outcomes, {
 		...assumptions,
-		discountRate: assumptions.uncertainty.discountRateHigh,
+		discountRate: highRate,
 	}).presentImpliedValue;
-	const lowPrivate = calculate(current.outcomes, {
-		...assumptions,
-		noIpoCurrentValue: assumptions.uncertainty.noIpoValueLow,
-	}).presentImpliedValue;
-	const highPrivate = calculate(current.outcomes, {
-		...assumptions,
-		noIpoCurrentValue: assumptions.uncertainty.noIpoValueHigh,
-	}).presentImpliedValue;
+	const privateValue = assumptions.noIpoCurrentValue;
+	const [lowPrivate, highPrivate] =
+		privateValue == null
+			? []
+			: [0.75, 1.25].map((factor) => ({
+					value: privateValue * factor,
+					result: calculate(current.outcomes, {
+						...assumptions,
+						noIpoCurrentValue: privateValue * factor,
+					}).presentImpliedValue,
+				}));
 
 	return (
 		<>
@@ -1871,11 +1925,15 @@ function IpoAnalysis(props: {
 						<li>
 							<span>04</span>
 							<div>
-								<h4>Mix current-equivalent branches</h4>
+								<h4>
+									{privateValue == null
+										? "Use the IPO value alone"
+										: "Combine both outcomes"}
+								</h4>
 								<p>
-									IPO odds × discounted IPO cap + residual odds × current
-									private scenario value of{" "}
-									{formatMoney(assumptions.noIpoCurrentValue)}
+									{privateValue == null
+										? "No market tracks the current private value, so the chance of no IPO is left out"
+										: `IPO odds × discounted IPO value + no-IPO odds × the ${formatMoney(privateValue)} valuation-targets estimate`}
 								</p>
 							</div>
 							<strong>{formatMoney(current.presentImpliedValue)}</strong>
@@ -1887,22 +1945,15 @@ function IpoAnalysis(props: {
 			<section class="shell section split">
 				<div class="prose">
 					<Eyebrow>Assumptions</Eyebrow>
-					<h3>Configured valuation assumptions</h3>
+					<h3>Assumptions behind this estimate</h3>
 					<p>
-						Closed brackets use arithmetic midpoints. Open brackets and the
-						no-IPO scenario use configured values. The no-IPO value is already a
-						current private-company scenario, so it is not discounted again.
+						Closed brackets use their midpoint. The lowest bracket uses 75% of
+						its upper limit and the highest uses 120% of its lower limit.
 					</p>
 					<p>
-						Assumptions as of {formatDate(assumptions.provenance.asOf)}:{" "}
-						<a
-							href={assumptions.provenance.sourceUrl}
-							target="_blank"
-							rel="noreferrer"
-						>
-							source and rationale <span aria-hidden="true">↗</span>
-						</a>
-						. {assumptions.provenance.rationale}
+						{privateValue == null
+							? "Rai has no market for the current private value. It uses the IPO value alone, which probably reads high because companies tend to go public when they are doing well."
+							: "If there is no IPO, Rai uses the current value from the valuation-targets method. That value is already current, so it is not discounted."}
 					</p>
 				</div>
 				<AssumptionList assumptions={assumptions} />
@@ -1914,27 +1965,25 @@ function IpoAnalysis(props: {
 						<Eyebrow>Sensitivity</Eyebrow>
 						<h3>One-variable sensitivity analysis</h3>
 					</div>
-					<p>
-						Each check varies one configured assumption from its base value.
-					</p>
+					<p>Each check changes one assumption and keeps the others.</p>
 				</div>
 				<div class="sensitivity-grid">
 					<Metric
-						label={`${formatProbability(assumptions.uncertainty.discountRateLow)} discount rate`}
+						label={`${formatProbability(lowRate)} discount rate`}
 						value={formatMoney(lowPresent)}
 					/>
 					<Metric
-						label={`${formatProbability(assumptions.uncertainty.discountRateHigh)} discount rate`}
+						label={`${formatProbability(highRate)} discount rate`}
 						value={formatMoney(highPresent)}
 					/>
-					<Metric
-						label={`${formatMoney(assumptions.uncertainty.noIpoValueLow)} no-IPO scenario`}
-						value={formatMoney(lowPrivate)}
-					/>
-					<Metric
-						label={`${formatMoney(assumptions.uncertainty.noIpoValueHigh)} no-IPO scenario`}
-						value={formatMoney(highPrivate)}
-					/>
+					{[lowPrivate, highPrivate].map((scenario) =>
+						scenario ? (
+							<Metric
+								label={`${formatMoney(scenario.value)} no-IPO value`}
+								value={formatMoney(scenario.result)}
+							/>
+						) : null,
+					)}
 				</div>
 			</section>
 
@@ -2080,8 +2129,7 @@ function ThresholdAnalysis(props: {
 					</div>
 					<p>
 						Each contract prices the chance that {config.name}’s valuation
-						reaches a target at any time through{" "}
-						{formatDate(method.data.deadline)}.{" "}
+						reaches a target at any time before its deadline.{" "}
 						<a
 							href={method.data.events[0]?.url}
 							target="_blank"
@@ -2092,32 +2140,39 @@ function ThresholdAnalysis(props: {
 						.
 					</p>
 				</div>
-				<div class="distribution">
-					{current.thresholds.map((threshold) => (
-						<div
-							class={
-								threshold.direction === "down"
-									? "distribution-row distribution-row-muted"
-									: "distribution-row"
-							}
-						>
-							<div class="distribution-label">
-								<strong>{threshold.label}</strong>
-								<span>{formatProbability(threshold.rawProbability)}</span>
+				{[...Map.groupBy(current.thresholds, ({ deadline }) => deadline)].map(
+					([deadline, thresholds]) => (
+						<>
+							<h4 class="distribution-deadline">By {formatDate(deadline)}</h4>
+							<div class="distribution">
+								{thresholds.map((threshold) => (
+									<div
+										class={
+											threshold.direction === "down"
+												? "distribution-row distribution-row-muted"
+												: "distribution-row"
+										}
+									>
+										<div class="distribution-label">
+											<strong>{threshold.label}</strong>
+											<span>{formatProbability(threshold.rawProbability)}</span>
+										</div>
+										<div class="track" aria-hidden="true">
+											<span
+												style={`inline-size:${Math.max(threshold.rawProbability * 100, 0.35)}%`}
+											/>
+										</div>
+										<div class="distribution-detail">
+											<span>
+												{formatProbability(threshold.fittedProbability)} fitted
+											</span>
+										</div>
+									</div>
+								))}
 							</div>
-							<div class="track" aria-hidden="true">
-								<span
-									style={`inline-size:${Math.max(threshold.rawProbability * 100, 0.35)}%`}
-								/>
-							</div>
-							<div class="distribution-detail">
-								<span>
-									{formatProbability(threshold.fittedProbability)} fitted
-								</span>
-							</div>
-						</div>
-					))}
-				</div>
+						</>
+					),
+				)}
 			</section>
 
 			<section class="dark-section" id={`${method.id}-calculation`}>
@@ -2199,7 +2254,9 @@ function ThresholdAnalysis(props: {
 							<article>
 								<div>
 									<span class="badge">{threshold.selectedMethod}</span>
-									<h4>{threshold.label}</h4>
+									<h4>
+										{threshold.label} by {formatDate(threshold.deadline)}
+									</h4>
 									<p>{threshold.sourceQuestion}</p>
 								</div>
 								<dl>
@@ -2404,16 +2461,19 @@ function MethodSources(props: { method: string }) {
 	);
 }
 
-export const methodologies = Route.get("/methodology", () => (
-	<Page
-		title="Valuation methodologies"
-		description="A plain-language directory of Rai’s Polymarket-based company valuation methods and their distinct measurement targets."
-	>
-		<MethodologiesPage />
-	</Page>
-));
+export const methodologies = Route.get("/methodology", async () => {
+	const { companies } = await getCatalog();
+	return (
+		<Page
+			title="Valuation methodologies"
+			description="A plain-language directory of Rai’s Polymarket-based company valuation methods and their distinct measurement targets."
+		>
+			<MethodologiesPage companies={companies} />
+		</Page>
+	);
+});
 
-function MethodologiesPage() {
+function MethodologiesPage({ companies }: { companies: Company[] }) {
 	const applied = new Set<string>(
 		companies.flatMap((company) =>
 			company.methods.map((assignment) => assignment.method),
@@ -2714,12 +2774,52 @@ export const health = Route.get("/health", (c) =>
 	c.json({
 		status: "ok",
 		framework: "ovr",
-		companies: companies.length,
 		methods: methods.length,
 	}),
 );
 
-export const methodology = Route.get("/methodology/:method", (c) => {
+/**
+ * Lists anything that needs a person, such as a company that lost its market.
+ * `.github/workflows/market-status.yml` turns problems into a GitHub issue.
+ */
+export const status = Route.get("/api/status", async (c) => {
+	expose(c.res.headers);
+	c.res.headers.set("Cache-Control", "private, no-store");
+	const [catalog, recorded, latest] = await Promise.all([
+		getCatalog(),
+		getRecordedCompanies(),
+		getLatestRun(),
+	]).catch(() => []);
+	if (!catalog || !recorded) {
+		return c.json(
+			{ ok: false, problems: ["Rai could not load its companies."] },
+			503,
+		);
+	}
+
+	const problems = [...catalog.problems];
+	if (!latest || Date.now() - new Date(latest).getTime() > 26 * 3_600_000) {
+		problems.push(
+			`No daily snapshot has been recorded since ${latest ? formatDateTime(latest) : "tracking began"}.`,
+		);
+	}
+	for (const { slug, observedAt } of recorded) {
+		const config = getCompany(catalog, slug);
+		if (config?.last && latest && observedAt < latest) {
+			problems.push(
+				`${config.name} was left out of the latest snapshot. Its last estimate is from ${formatDateTime(observedAt)}, and it leaves the board after ${graceDays} days without one.`,
+			);
+		}
+	}
+	return c.json({
+		ok: problems.length === 0,
+		problems,
+		latestSnapshot: latest ?? null,
+		companies: catalog.companies.length,
+	});
+});
+
+export const methodology = Route.get("/methodology/:method", async (c) => {
 	const alias = new Map([
 		["polymarket-ipo", "prediction-market-ipo"],
 		[
@@ -2753,6 +2853,7 @@ export const methodology = Route.get("/methodology/:method", (c) => {
 	const next =
 		position < methods.length - 1 ? methods[position + 1] : undefined;
 	const entry = method.content;
+	const { companies } = await getCatalog();
 	const applied =
 		method.name === ensemble
 			? companies.length

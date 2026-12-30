@@ -15,7 +15,7 @@ This method answers:
 
 > Given the odds that a company’s valuation will rise or fall to several levels by a deadline, what is it most likely worth **today**?
 
-Each contract resolves “Yes” if the valuation reported by Nasdaq Private Market (NPM) touches its target at any time through December 31, 2027. After a listing, public market value counts instead.
+Each contract resolves “Yes” if the valuation reported by Nasdaq Private Market (NPM) touches its target at any time before its deadline. After a listing, public market value counts instead.
 
 <aside class="method-note">
 <strong>Changed on December 31, 2026</strong>
@@ -24,7 +24,7 @@ Each contract resolves “Yes” if the valuation reported by Nasdaq Private Mar
 
 ## 1. Select the open targets
 
-Rai reads every target in the company’s Polymarket event and checks that its rules name Nasdaq Private Market and the deadline. Closed targets were already reached and are left out. New targets are picked up automatically.
+Rai finds these markets automatically and uses every open deadline for a company together. It checks that the rules name Nasdaq Private Market and a deadline, and leaves out markets in their last seven days. Closed targets were already reached and are left out too.
 
 For each target Rai uses the bid–ask midpoint when the two are at most 10 percentage points apart. Otherwise it uses the last trade, moved inside the current bid and ask if needed, then Polymarket’s Gamma “Yes” price.
 
@@ -46,14 +46,14 @@ $$
 P(K \mid V, s) = 2\,\Phi\!\left(-\frac{\lvert\ln(K/V)\rvert}{s}\right),
 $$
 
-where $\Phi$ is the standard normal distribution function and $s$ is the size of the expected movement by the deadline. Rises and falls have separate movement sizes, because markets often expect one to be larger than the other.
+where $\Phi$ is the standard normal distribution function and $s$ is the size of the expected movement by the deadline. Each deadline has its own movement size, because a value moves further in more time. Rises and falls also have separate sizes, because markets often expect one to be larger than the other.
 
 ## 4. Score every possible value
 
 Rai scores evenly spaced values between $L$ and $U$, on a logarithmic scale, against the quotes $q_i$:
 
 $$
-w(V) = \prod_{\text{side}} \sum_{s} \exp\!\left(-\frac{1}{2}\sum_{i}\left(\frac{P(K_i \mid V, s)-q_i}{h_i}\right)^2\right).
+w(V) = \prod_{\text{deadline, side}} \sum_{s} \exp\!\left(-\frac{1}{2}\sum_{i}\left(\frac{P(K_i \mid V, s)-q_i}{h_i}\right)^2\right).
 $$
 
 Here $h_i$ is half the bid–ask spread, with a minimum of 5 percentage points, so a wide quote counts for less.
@@ -81,9 +81,9 @@ For every contract Rai retains the source question and URL, bid, ask, last trade
 
 ## Reproduction checklist
 
-1. Fetch the configured Polymarket event by exact slug.
-2. Verify the Nasdaq Private Market definition and deadline in the event and market rules.
+1. List open Polymarket events tagged `privates` titled “Will … valuation hit …”.
+2. Read the deadline from the rules, and check that they name Nasdaq Private Market.
 3. Keep open markets titled with a rise or fall target.
 4. Select a tight midpoint, then the last trade, then the Gamma “Yes” price.
-5. Score 61 values between the nearest targets, using 48 movement sizes from 0.02 to 3 for each side.
+5. Score 61 values between the nearest targets, using 48 movement sizes from 0.02 to 3 for each deadline and side.
 6. Report the weighted average and the middle 80% of the weight.

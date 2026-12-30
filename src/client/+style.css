@@ -905,6 +905,15 @@
 		gap: 1.15rem;
 	}
 
+	.distribution-deadline {
+		font-size: 1rem;
+		margin-block: 0 1.15rem;
+	}
+
+	.distribution + .distribution-deadline {
+		margin-block-start: 2.5rem;
+	}
+
 	.distribution-row {
 		display: grid;
 		gap: 0.45rem;

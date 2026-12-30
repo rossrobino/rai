@@ -1,165 +1,136 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { companyData } from "../src/server/company-data";
-import {
-	CompanyCatalogSchema,
-	CompanySchema,
-} from "../src/server/company-schema";
-import {
-	archivedCompanies,
-	companies,
-	getArchivedCompany,
-} from "../src/server/companies";
+import { buildCatalog, graceDays } from "../src/server/companies";
+import type { RecordedCompany } from "../src/server/history";
+import type { DiscoveredCompany } from "../src/server/polymarket";
 
-test("OVR schema validates the company catalog", () => {
-	const result = CompanyCatalogSchema.parse(companyData);
+const now = new Date("2027-03-15T12:00:00Z");
 
-	assert.equal(result.issues, undefined);
-	assert.deepEqual(
-		companies.map((company) => company.slug),
-		[
-			"openai",
-			"bytedance",
-			"stripe",
-			"databricks",
-			"anduril",
-			"neuralink",
-			"canva",
-			"perplexity",
-			"epic-games",
-			"kraken",
-			"discord",
-			"strava",
-		],
+const market = (slug: string) => ({
+	slug,
+	title: slug,
+	url: `https://polymarket.com/event/${slug}`,
+	deadline: "2027-12-31",
+});
+
+const found = (
+	companies: Array<Partial<DiscoveredCompany> & { slug: string }>,
+	listed: string[] = [],
+) => ({
+	companies: companies.map((company) => ({
+		name: company.slug,
+		targets: [market("targets")],
+		...company,
+	})),
+	listed: new Set(listed),
+});
+
+const recorded = (
+	slug: string,
+	value: number,
+	daysAgo = 0,
+): RecordedCompany => {
+	const observedAt = new Date(
+		now.getTime() - daysAgo * 86_400_000,
+	).toISOString();
+	return { slug, value, observedAt, bucket: observedAt.slice(0, 10) };
+};
+
+test("a newly discovered company joins the board without configuration", () => {
+	const { companies } = buildCatalog(
+		found([{ slug: "newco", name: "NewCo" }]),
+		[],
+		now,
 	);
-	assert.ok(
-		companies.every(
-			(company) =>
-				company.methods.length > 0 &&
-				company.methods.reduce((sum, method) => sum + method.weight, 0) > 0,
-		),
+
+	assert.equal(companies[0]?.name, "NewCo");
+	assert.equal(companies[0]?.sector, "Private company");
+	assert.deepEqual(
+		companies[0]?.methods.map(({ id }) => id),
+		["valuation-targets"],
 	);
 });
 
-test("a company accepts multiple independently weighted methods", () => {
-	const company = companies[0];
-	const method = company?.methods[0];
-	assert.ok(company && method);
-
-	const result = CompanySchema.parse({
-		...company,
-		methods: [
-			{ ...method, id: "market-view", weight: 1 },
-			{ ...method, id: "second-view", weight: 2 },
-		],
-	});
-
-	assert.equal(result.issues, undefined);
-	assert.deepEqual(
-		result.data?.methods.map((value) => value.weight),
-		[1, 2],
+test("companies are ordered by their latest recorded value", () => {
+	const { companies } = buildCatalog(
+		found([{ slug: "new" }, { slug: "small" }, { slug: "large" }]),
+		[recorded("small", 10), recorded("large", 20)],
+		now,
 	);
-});
 
-test("a company rejects a zero total method weight", () => {
-	const company = companies[0];
-	assert.ok(company);
-
-	const result = CompanySchema.parse({
-		...company,
-		methods: company.methods.map((method) => ({ ...method, weight: 0 })),
-	});
-
-	assert.ok(result.issues);
+	assert.deepEqual(
+		companies.map(({ slug }) => slug),
+		["large", "small", "new"],
+	);
 });
 
 test("IPO and target methods have equal weight when a company has both", () => {
-	const both = companies.filter((company) => company.methods.length > 1);
-	assert.deepEqual(
-		both.map((company) => company.slug),
-		["openai", "perplexity"],
+	const { companies } = buildCatalog(
+		found([
+			{ slug: "both", ladder: market("ladder") },
+			{ slug: "ipo-only", targets: [], ladder: market("ladder") },
+		]),
+		[],
+		now,
 	);
-	for (const company of both) {
-		assert.deepEqual(
-			company.methods.map((method) => method.weight),
-			[1, 1],
-		);
-	}
+
+	assert.deepEqual(
+		companies.map(({ methods }) =>
+			methods.map(({ id, weight }) => [id, weight]),
+		),
+		[
+			[
+				["valuation-targets", 1],
+				["ipo-ladder", 1],
+			],
+			[["ipo-ladder", 1]],
+		],
+	);
+	assert.match(companies[1]?.description ?? "", /confidence is lower/);
 });
 
-test("archived companies keep a page but are not estimated", () => {
-	assert.equal(getArchivedCompany("anthropic")?.reason, "Now public");
-	assert.equal(getArchivedCompany("openai"), undefined);
-	for (const archived of archivedCompanies) {
-		assert.ok(companies.every((company) => company.id !== archived.id));
-	}
+test("a company without a market keeps its last estimate, then retires", () => {
+	const last = (days: number) =>
+		buildCatalog(found([]), [recorded("epic-games", 7_000, days)], now);
+
+	const paused = last(graceDays);
+	assert.equal(paused.companies[0]?.name, "Epic Games");
+	assert.equal(paused.companies[0]?.last?.value, 7_000);
+	assert.deepEqual(paused.companies[0]?.methods, []);
+	assert.equal(paused.archived.length, 0);
+
+	const retired = last(graceDays + 1);
+	assert.equal(retired.companies.length, 0);
+	assert.equal(retired.archived[0]?.name, "Epic Games");
+	assert.equal(retired.archived[0]?.reason, "No open market");
 });
 
-test("every company has one complete, contiguous IPO ladder", () => {
-	for (const company of companies) {
-		for (const method of company.methods) {
-			if (method.method !== "prediction-market-ipo") continue;
+test("a company leaves the board once its IPO is confirmed", () => {
+	const { companies, archived } = buildCatalog(
+		found([{ slug: "openai" }], ["openai"]),
+		[recorded("openai", 1_000_000)],
+		now,
+	);
 
-			const ranges = method.data.outcomes
-				.filter((market) => market.kind === "range")
-				.sort((a, b) => a.sortOrder - b.sortOrder);
-			const noIpo = method.data.outcomes.filter(
-				(market) => market.kind === "no_ipo",
-			);
-
-			assert.equal(noIpo.length, 1, `${company.name} needs one no-IPO outcome`);
-			assert.equal(
-				ranges[0]?.lower,
-				null,
-				`${company.name} needs a lower tail`,
-			);
-			assert.equal(
-				ranges.at(-1)?.upper,
-				null,
-				`${company.name} needs an upper tail`,
-			);
-
-			for (let i = 1; i < ranges.length; i += 1) {
-				assert.equal(
-					ranges[i - 1]?.upper,
-					ranges[i]?.lower,
-					`${company.name} has a gap or overlap`,
-				);
-			}
-
-			for (const range of ranges) {
-				assert.notEqual(range.representativeValue, null);
-				if (range.lower != null) {
-					assert.ok(
-						range.representativeValue != null &&
-							range.representativeValue >= range.lower,
-					);
-				}
-				if (range.upper != null) {
-					assert.ok(
-						range.representativeValue != null &&
-							range.representativeValue <= range.upper,
-					);
-				}
-			}
-		}
-	}
+	assert.equal(companies.length, 0);
+	assert.equal(archived[0]?.name, "OpenAI");
+	assert.equal(archived[0]?.reason, "Now public");
 });
 
-test("no method depends on a market that ends in 2026", () => {
-	for (const { name, methods } of companies) {
-		for (const method of methods) {
-			const deadline =
-				method.method === "prediction-market-ipo"
-					? method.assumptions.expectedDate
-					: method.data.deadline;
-			assert.equal(deadline, "2027-12-31", `${name} uses an expired market`);
-		}
-	}
-});
+test("estimates from before the method change are not carried forward", () => {
+	const { companies, archived } = buildCatalog(
+		found([]),
+		[
+			{
+				slug: "kraken",
+				value: 11_700,
+				bucket: "2026-12-30",
+				observedAt: "2026-12-30T12:00:00.000Z",
+			},
+		],
+		new Date("2027-01-02T12:00:00Z"),
+	);
 
-test("every active assignment uses Polymarket", () => {
-	for (const method of companies.flatMap((company) => company.methods)) {
-		assert.equal(method.data.provider, "polymarket");
-	}
+	assert.equal(companies.length, 0);
+	assert.equal(archived.length, 1);
 });

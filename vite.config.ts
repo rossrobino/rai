@@ -19,16 +19,19 @@ deployment.run = async () => {
 	await run?.();
 	const file = new URL(".vercel/output/config.json", import.meta.url);
 	const output = JSON.parse(await readFile(file, "utf8"));
-	// The snapshot job gets a copy of the function without ISR. It runs once a
-	// day, so a response cached for a day could stand in for a run.
+	// The snapshot job and status check get a copy of the function without ISR.
+	// They run once a day, so a response cached for a day could stand in for a run.
 	const functions = new URL(".vercel/output/functions/", import.meta.url);
 	await cp(new URL("fn.func", functions), new URL("cron.func", functions), {
 		recursive: true,
 	});
-	output.routes.unshift({
-		src: "^/api/cron/(.*)$",
-		dest: "/cron?__pathname=api/cron/$1",
-	});
+	output.routes.unshift(
+		{
+			src: "^/api/cron/(.*)$",
+			dest: "/cron?__pathname=api/cron/$1",
+		},
+		{ src: "^/api/status$", dest: "/cron?__pathname=api/status" },
+	);
 	output.crons = [
 		{ path: "/api/cron/snapshot-valuations", schedule: "0 12 * * *" },
 	];

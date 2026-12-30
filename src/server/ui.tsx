@@ -266,16 +266,12 @@ export function AssumptionList(props: { assumptions: Assumptions }) {
 				<dd>{formatDate(props.assumptions.expectedDate)}</dd>
 			</div>
 			<div>
-				<dt>Lower open bracket</dt>
-				<dd>{formatMoney(props.assumptions.lowerValue)}</dd>
-			</div>
-			<div>
-				<dt>Upper open bracket</dt>
-				<dd>{formatMoney(props.assumptions.upperValue)}</dd>
-			</div>
-			<div>
-				<dt>Current no-IPO scenario value</dt>
-				<dd>{formatMoney(props.assumptions.noIpoCurrentValue)}</dd>
+				<dt>Value without an IPO</dt>
+				<dd>
+					{props.assumptions.noIpoCurrentValue == null
+						? "Not available"
+						: formatMoney(props.assumptions.noIpoCurrentValue)}
+				</dd>
 			</div>
 			<div>
 				<dt>Probability method</dt>

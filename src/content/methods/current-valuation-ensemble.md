@@ -80,7 +80,9 @@ A wide range is not hidden by the average. It signals sensitivity to the source 
 
 The live estimate uses the positively weighted methods that are available for the response. If an assigned method fails, Rai marks the estimate as incomplete and reports the unavailable-method count.
 
-Rai persists one daily estimate and its contributing method inputs. The live estimate can still change between snapshots when Polymarket prices or configured assumptions change.
+Rai persists one daily estimate and its contributing method inputs. The live estimate can still change between snapshots when Polymarket prices change.
+
+When no method works, Rai shows the last recorded estimate with its date. After 14 days without a new one, the company leaves the board and only its history remains. A company also leaves the board once Polymarket confirms its IPO.
 
 ## Interpretation
 
@@ -92,7 +94,7 @@ It is not a financing price, an ownership transaction, intrinsic value, or inves
 
 ## Limitations
 
-- The active methods can share market participants and narrative information, so they are not statistically independent.
+- The active methods can share market participants and narrative information, so they are not statistically independent. The IPO method also uses the valuation-targets estimate as its value without an IPO.
 - Equal total method weights are a transparent MVP rule, not an empirically calibrated claim of equal forecasting accuracy.
 - The valuation-targets input depends on a random-walk model of how valuations move.
 - IPO capitalization and the valuation reported by Nasdaq Private Market do not use identical capitalization definitions.

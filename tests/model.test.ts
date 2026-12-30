@@ -12,26 +12,10 @@ import {
 	type ThresholdObservation,
 } from "../src/server/model";
 
-const provenance = {
-	asOf: "2026-01-01",
-	basis: "analyst-scenario" as const,
-	sourceUrl: "https://example.com/research",
-	rationale: "Test fixture.",
-};
-
 const defaults: Assumptions = {
 	discountRate: 0.1,
 	expectedDate: "2027-12-31",
-	lowerValue: 75_000,
-	upperValue: 2_100_000,
 	noIpoCurrentValue: 965_000,
-	provenance,
-	uncertainty: {
-		discountRateLow: 0.08,
-		discountRateHigh: 0.12,
-		noIpoValueLow: 800_000,
-		noIpoValueHigh: 1_100_000,
-	},
 };
 
 function outcome(
@@ -69,9 +53,11 @@ function threshold(
 	value: number,
 	rawProbability: number,
 	spread = 0.02,
+	deadline = "2027-12-31",
 ): ThresholdObservation {
 	return {
-		key: `${direction}-${value}`,
+		key: `${deadline}-${direction}-${value}`,
+		deadline,
 		label: `${direction} ${value}`,
 		direction,
 		value,
@@ -141,6 +127,22 @@ test("discounts only the future IPO branch", () => {
 	);
 });
 
+test("uses only IPO odds when no market tracks the private value", () => {
+	const result = (ipo: number) =>
+		calculate(
+			[
+				outcome("low", "range", ipo / 2, 100_000),
+				outcome("high", "range", ipo / 2, 300_000),
+				outcome("no-ipo", "no_ipo", 1 - ipo, null),
+			],
+			{ ...defaults, noIpoCurrentValue: null },
+			new Date("2026-01-01T12:00:00Z"),
+		);
+
+	assert.equal(result(0.5).presentImpliedValue, result(0.5).discountedIpoValue);
+	assert.throws(() => result(0.05), /too unlikely/);
+});
+
 test("rejects invalid probabilities and past dates", () => {
 	assert.throws(() =>
 		calculate(
@@ -192,6 +194,24 @@ test("follows a fall in value", () => {
 
 	assert.ok(lower.value < calculateThresholds(targets).value - 3);
 	assert.ok(lower.value > 90);
+});
+
+test("deadlines share one value but keep their own movement", () => {
+	// The same company six months out, when its value has moved less.
+	const sooner = [
+		threshold("down", 80, 0.2887, 0.02, "2027-06-30"),
+		threshold("down", 90, 0.6157, 0.02, "2027-06-30"),
+		threshold("up", 110, 0.6501, 0.02, "2027-06-30"),
+		threshold("up", 130, 0.2116, 0.02, "2027-06-30"),
+	];
+	const both = calculateThresholds([...targets, ...sooner]);
+	const one = calculateThresholds(targets);
+
+	assert.ok(Math.abs(both.value - 100) < 1, String(both.value));
+	assert.ok(both.high - both.low <= one.high - one.low);
+	for (const { rawProbability, fittedProbability } of both.thresholds) {
+		assert.ok(Math.abs(rawProbability - fittedProbability) < 0.05);
+	}
 });
 
 test("wide quotes move the value less than tight ones", () => {

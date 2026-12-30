@@ -1,25 +1,10 @@
 export type OutcomeKind = "range" | "no_ipo";
 
-export interface AssumptionProvenance {
-	asOf: string;
-	basis: "analyst-scenario" | "current-public-mark" | "deadline-forecast";
-	sourceUrl: string;
-	rationale: string;
-}
-
 export interface Assumptions {
 	discountRate: number;
 	expectedDate: string;
-	lowerValue: number;
-	upperValue: number;
-	noIpoCurrentValue: number;
-	provenance: AssumptionProvenance;
-	uncertainty: {
-		discountRateLow: number;
-		discountRateHigh: number;
-		noIpoValueLow: number;
-		noIpoValueHigh: number;
-	};
+	/** Current value if there is no IPO, or null when no market measures it. */
+	noIpoCurrentValue: number | null;
 }
 
 export interface Outcome {
@@ -51,6 +36,8 @@ export interface ThresholdObservation {
 	value: number;
 	/** Whether the valuation must rise or fall to reach this value. */
 	direction: "up" | "down";
+	/** Last calendar day the market covers. */
+	deadline: string;
 	provider: "polymarket";
 	rawProbability: number;
 	sourceEvent: string;
@@ -231,9 +218,14 @@ export function calculate(
 		(365.2425 * 24 * 60 * 60 * 1000);
 	const factor = Math.pow(1 + assumptions.discountRate, years);
 	const discountedIpoValue = conditionalIpoValue / factor;
+	if (assumptions.noIpoCurrentValue == null && ipoProbability < 0.1) {
+		throw new Error("An IPO is too unlikely for its odds to imply a value.");
+	}
 	const presentImpliedValue =
-		ipoProbability * discountedIpoValue +
-		(1 - ipoProbability) * assumptions.noIpoCurrentValue;
+		assumptions.noIpoCurrentValue == null
+			? discountedIpoValue
+			: ipoProbability * discountedIpoValue +
+				(1 - ipoProbability) * assumptions.noIpoCurrentValue;
 	const warnings: string[] = [];
 
 	if (rawProbabilitySum < 0.95 || rawProbabilitySum > 1.05) {
@@ -347,7 +339,8 @@ function logSpace(from: number, to: number, count: number) {
  * A target that has not been reached bounds the current value, which must lie
  * between the nearest one below and the nearest one above. Every value in that
  * range is weighted by how well it explains the quotes, using the chance that a
- * random walk touches each target. Each side has its own movement size.
+ * random walk touches each target. Each deadline and direction has its own
+ * movement size.
  */
 export function calculateThresholds(thresholds: ThresholdObservation[]) {
 	if (
@@ -358,12 +351,17 @@ export function calculateThresholds(thresholds: ThresholdObservation[]) {
 	) {
 		throw new Error("Valuation targets must have valid values and quotes.");
 	}
-	const ordered = [...thresholds].sort((a, b) => a.value - b.value);
-	const below = ordered.filter(({ direction }) => direction === "down");
-	const above = ordered.filter(({ direction }) => direction === "up");
-	const lower = below.at(-1)?.value;
-	const upper = above[0]?.value;
-	if (lower == null || upper == null || lower >= upper) {
+	const ordered = [...thresholds].sort(
+		(a, b) => a.deadline.localeCompare(b.deadline) || a.value - b.value,
+	);
+	const values = (direction: "up" | "down") =>
+		ordered
+			.filter((threshold) => threshold.direction === direction)
+			.map(({ value }) => value);
+	const lower = Math.max(...values("down"));
+	const upper = Math.min(...values("up"));
+	// Either side being empty gives an infinite bound.
+	if (!(lower > 0 && upper < Infinity && lower < upper)) {
 		throw new Error(
 			"Expected open valuation targets on both sides of the current value.",
 		);
@@ -375,9 +373,9 @@ export function calculateThresholds(thresholds: ThresholdObservation[]) {
 	// Half the bid-ask spread, so a wide quote says little about the value.
 	const noise = (threshold: ThresholdObservation) =>
 		Math.max(((threshold.ask ?? 1) - (threshold.bid ?? 0)) / 2, 0.05);
-	const scores = (side: ThresholdObservation[], value: number) =>
+	const scores = (group: ThresholdObservation[], value: number) =>
 		movements.map((movement) =>
-			side.reduce(
+			group.reduce(
 				(sum, threshold) =>
 					sum -
 					((touch(threshold.value, value, movement) -
@@ -389,29 +387,40 @@ export function calculateThresholds(thresholds: ThresholdObservation[]) {
 			),
 		);
 
+	const side = (threshold: ThresholdObservation) =>
+		`${threshold.deadline} ${threshold.direction}`;
+	const sides = [...Map.groupBy(ordered, side)];
 	const candidates = logSpace(lower, upper, 61).map((value) => ({
 		value,
-		down: scores(below, value),
-		up: scores(above, value),
+		scores: new Map(sides.map(([key, group]) => [key, scores(group, value)])),
 	}));
-	const best = {
-		down: Math.max(...candidates.flatMap(({ down }) => down)),
-		up: Math.max(...candidates.flatMap(({ up }) => up)),
-	};
-	const weighted = candidates.map(({ value, down, up }) => {
-		const weights = {
-			down: down.map((score) => Math.exp(score - best.down)),
-			up: up.map((score) => Math.exp(score - best.up)),
+	const best = new Map(
+		sides.map(([key]) => [
+			key,
+			Math.max(...candidates.flatMap(({ scores }) => scores.get(key) ?? [])),
+		]),
+	);
+	const weighted = candidates.map(({ value, scores }) => {
+		const fits = new Map(
+			[...scores].map(([key, values]) => {
+				const weights = values.map((score) =>
+					Math.exp(score - (best.get(key) ?? 0)),
+				);
+				return [
+					key,
+					{ weights, total: weights.reduce((sum, weight) => sum + weight, 0) },
+				];
+			}),
+		);
+		return {
+			value,
+			fits,
+			weight: [...fits.values()].reduce((sum, { total }) => sum * total, 1),
 		};
-		const total = {
-			down: weights.down.reduce((sum, weight) => sum + weight, 0),
-			up: weights.up.reduce((sum, weight) => sum + weight, 0),
-		};
-		return { value, weights, total, weight: total.down * total.up };
 	});
 	const total = weighted.reduce((sum, { weight }) => sum + weight, 0);
 	if (!(total > 0)) {
-		throw new Error("No current value is consistent with both sets of quotes.");
+		throw new Error("No current value is consistent with the quotes.");
 	}
 
 	const quantile = (share: number) => {
@@ -435,16 +444,16 @@ export function calculateThresholds(thresholds: ThresholdObservation[]) {
 			...threshold,
 			fittedProbability:
 				weighted.reduce((sum, candidate) => {
-					const side = threshold.direction;
-					if (candidate.weight === 0) return sum;
+					const fit = candidate.fits.get(side(threshold));
+					if (!fit || candidate.weight === 0) return sum;
 					const mean =
-						candidate.weights[side].reduce(
+						fit.weights.reduce(
 							(sum, weight, i) =>
 								sum +
 								weight *
 									touch(threshold.value, candidate.value, movements[i] ?? 1),
 							0,
-						) / candidate.total[side];
+						) / fit.total;
 					return sum + mean * candidate.weight;
 				}, 0) / total,
 		})),

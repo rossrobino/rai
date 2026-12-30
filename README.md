@@ -13,11 +13,12 @@ Rai currently implements two component methods and one ensemble:
 
 1. **Prediction-market IPO ladder** — estimates an IPO-cap current equivalent
    from mutually exclusive first-day public market-cap outcomes. The future IPO
-   branch is discounted; the no-IPO branch uses a dated current private scenario and
-   is not discounted again.
+   branch is discounted; without an IPO, the company is worth its
+   valuation-targets estimate. If it has none, only the IPO odds are used and the
+   estimate is labeled lower confidence.
 2. **Valuation targets** — finds the current value that best explains the odds
    of a company’s valuation rising or falling to set levels by a deadline. Open
-   targets are discovered from the configured event.
+   targets for every deadline are fitted together.
 3. **Rai current valuation ensemble** — averages current-equivalent methods
    within each evidence family using configured method weights, then combines
    the family estimates using configured family weights.
@@ -27,9 +28,27 @@ range, weights, assumptions, and source calculations remain visible for audit.
 With the MVP’s single Polymarket evidence family, each distinct available
 method receives equal total weight.
 
-Companies Rai no longer estimates, because they went public or have no open
-market, move to `archivedCompanies` in `src/server/companies.ts`. Their page and
-recorded history stay available.
+### Coverage maintains itself
+
+`discoverCompanies` in `src/server/polymarket.ts` finds companies and markets
+from Polymarket’s `privates` and `ipos` tags on every load:
+
+- a company joins the board when it has an open market, and new deadlines are
+  used as they open;
+- markets in their last seven days, and IPO ladders with under $50,000 traded,
+  are ignored;
+- a company with no usable market shows its last estimate, with its date, for 14
+  days, then leaves the board;
+- a company leaves the board once Polymarket confirms its IPO.
+
+Pages and history for companies that left stay available. Sectors, and names that
+are not simply capitalized, are optional entries in `profiles` in
+`src/server/companies.ts`.
+
+`/api/status` lists anything that needs a person: a company left out of the
+latest snapshot, a market whose format changed, or a missing snapshot. The
+`market-status` workflow checks it daily and opens a GitHub issue, then closes it
+after recovery. GitHub pauses scheduled workflows after 60 days without a commit.
 
 When a change to the methods makes new values incomparable with old ones, set
 `methodRevision` in `src/server/history.ts` to the first US Eastern day recorded
@@ -117,7 +136,7 @@ Monetary values are expressed in millions of US dollars. Probabilities and
 weights are decimal values from `0` to `1`. Each response includes this unit
 metadata where numeric valuation data is returned.
 
-- `/api/companies` lists the company catalog, configured methods, and links.
+- `/api/companies` lists the companies, their methods, and links.
 - `/api/companies/:name` returns the current combined valuation and its method
   estimates.
 - `/api/companies/:name/methods/:method` returns one method’s complete
@@ -134,6 +153,7 @@ metadata where numeric valuation data is returned.
 - `/api/companies/:name` — current combined company valuation as JSON
 - `/api/companies/:name/methods/:method` — current method calculation as JSON
 - `/api/cron/snapshot-valuations` — authenticated daily history writer
+- `/api/status` — uncached health of the market data and daily snapshot
 - `/methodology` — method directory
 - `/methodology/:method` — build-time-rendered methodology document
 - `/releases` — expected AI model release dates by lab
@@ -143,14 +163,8 @@ All internal links use OVR route anchors.
 
 ## Data model and runtime behavior
 
-Company configuration lives in `src/server/company-data.ts` and is validated
-with OVR schemas from `src/server/company-schema.ts`. Each assignment declares:
-
-- its method and measurement target;
-- exact Polymarket events and market titles;
-- representative values and dated assumption provenance;
-- sensitivity ranges;
-- claim semantics and source-rule URLs where applicable.
+Companies are discovered from open markets rather than configured. See
+[Coverage maintains itself](#coverage-maintains-itself).
 
 Live Polymarket responses are fetched inside streamed server components when
 possible. Requests have an eight-second timeout and are tried twice. Successful Gamma event
@@ -193,8 +207,9 @@ For a binary “Yes” contract, Rai uses:
 3. Gamma outcome price.
 
 The “Yes” value is found by outcome label, not array position. The fetch layer
-also validates event slugs, exact configured titles, bid/ask ordering, and the
-Nasdaq Private Market and deadline terms of valuation targets.
+also checks market titles, bid/ask ordering, deadlines, and the Nasdaq Private
+Market terms of valuation targets. Markets that do not match are reported, never
+guessed.
 
 Wallet counts are diagnostic liquidity context only. They are not treated as
 people and do not weight the fit.

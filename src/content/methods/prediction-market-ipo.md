@@ -17,18 +17,18 @@ This method answers:
 
 The source rules define first-day public market capitalization as regular-hours share price multiplied by outstanding common shares. This is not fully diluted equity value, enterprise value, or intrinsic value.
 
-Polymarket supplies the outcome prices. Rai supplies the representative bracket values, a current no-IPO private scenario, the expected valuation date, and the discount rate.
+Polymarket supplies the outcome prices. The value without an IPO comes from the [valuation-targets method](/methodology/prediction-market-valuation-thresholds). Rai supplies only the discount rate and the rule for open brackets.
 
 <aside class="method-note">
 <strong>Current implementation</strong>
-<p>Rai applies this method where the company catalog contains a complete Polymarket IPO ladder that passes the configured event, market-title, and source-rule checks. Polymarket is the sole external market-data source in the MVP.</p>
+<p>Rai finds IPO ladders automatically. It uses the most traded one for each company, if it covers every value, has traded at least $50,000, and has more than seven days left.</p>
 </aside>
 
 ## 1. Define non-overlapping outcomes
 
-Polymarket expresses the forecast as separate binary markets. Rai maps the configured markets into one canonical set of mutually exclusive IPO-cap brackets plus “no IPO by the deadline.”
+Polymarket expresses the forecast as separate binary markets. Rai reads the brackets from the market titles and orders them into one canonical set of mutually exclusive IPO-cap brackets plus “no IPO by the deadline.”
 
-Closed brackets use their midpoint. Open brackets require explicit representative values. Aggregate contracts that overlap with configured component brackets are excluded.
+Closed brackets use their midpoint. The lowest bracket uses 75% of its upper limit, and the highest uses 120% of its lower limit. A ladder with a gap or an overlap is not used.
 
 ## 2. Select a source probability
 
@@ -38,7 +38,7 @@ Rai selects one quote for each outcome using:
 2. the last trade when the quote is wider or one-sided, moved inside the current bid and ask if needed;
 3. Polymarket’s Gamma “Yes” price as a fallback.
 
-The “Yes” outcome is located by its label rather than assumed to occupy a fixed array position. Rai also validates the event slug, market title, source rules, and bid–ask ordering.
+The “Yes” outcome is located by its label rather than assumed to occupy a fixed array position. Rai also checks the deadline in the rules and the bid–ask ordering.
 
 ## 3. Normalize the ladder
 
@@ -86,9 +86,9 @@ $$
 V_{\text{IPO},0}=\frac{V_{\text{IPO}}}{(1+r)^T},
 $$
 
-where $r$ is the annual discount rate and $T$ is the fractional number of years to the expected valuation date.
+where $r$ is the annual discount rate and $T$ is the fractional number of years to the market’s deadline.
 
-The no-IPO input is explicitly a **current** private-company scenario value, $V_{\text{private},0}$. It is not discounted again. The headline result is:
+The no-IPO value, $V_{\text{private},0}$, is the valuation-targets estimate. It is already current, so it is not discounted. The headline result is:
 
 $$
 V_0=
@@ -97,19 +97,21 @@ P(\text{IPO})V_{\text{IPO},0}
 p_{\text{no IPO}}V_{\text{private},0}.
 $$
 
-This treatment avoids the timing mismatch of discounting a present-day private scenario as if it were a future value.
+### When no market tracks the private value
 
-## Assumption provenance
+Some companies have an IPO ladder but no rise and fall targets. For them Rai uses the discounted IPO value alone:
 
-Every company assignment records:
+$$
+V_0=V_{\text{IPO},0}.
+$$
 
-- the date and reference URL for the current private scenario;
-- a short rationale and basis label;
-- the expected IPO-cap date and annual discount rate;
-- lower and upper sensitivity values for the discount rate and private scenario;
-- representative values for open-ended IPO brackets.
+These estimates are labeled lower confidence. They probably read high, because companies tend to go public when they are doing well. Rai does not use a ladder this way when the chance of an IPO is below 10%.
 
-These inputs are analyst scenarios, not facts inferred from Polymarket. The company page exposes them and their sensitivity results.
+## Assumptions
+
+- The annual discount rate is 10%.
+- An IPO is valued as if it happens at the market’s deadline.
+- Open brackets use the fixed rule in step 1.
 
 ## Data provenance and freshness
 
@@ -117,17 +119,17 @@ For every outcome Rai retains the source URL, event and market identifiers, bid,
 
 API requests use an eight-second timeout. Successful event responses are cached in memory for 60 seconds to reduce duplicate requests during server-component streaming. The cache is cleared by a server restart. The MVP does not yet maintain an immutable historical quote database, so a later run may not reproduce an earlier live quote unless it was recorded externally.
 
-Each company-method page provides a versioned JSON export containing the configured method, source observations, assumptions, fetch time, and calculated output. Saving that response preserves the inputs for one run.
+Each company-method page provides a versioned JSON export containing the method, source observations, assumptions, fetch time, and calculated output. Saving that response preserves the inputs for one run.
 
 ## Sensitivity and limitations
 
-The page varies the discount rate and current no-IPO value over configured ranges. Those results are scenario sensitivity, not statistical confidence intervals.
+The page halves and doubles the discount rate, and moves the no-IPO value by 25% each way. Those results are scenario sensitivity, not statistical confidence intervals.
 
 Important limitations include:
 
 - prices may be illiquid, stale, wide, or temporarily distorted;
 - normalizing related binary markets makes the chosen ladder complete but does not make separate order books jointly coherent;
-- open brackets and the no-IPO scenario require outside judgment;
+- open brackets need a judgment about their value;
 - outstanding-share IPO capitalization can differ materially from fully diluted private-company value;
 - capital raised, future dilution, debt, cash, and operating fundamentals are not modeled.
 
@@ -135,11 +137,11 @@ The result should be read as an IPO-cap current equivalent under the displayed m
 
 ## Reproduction checklist
 
-1. Fetch every configured Polymarket event by exact slug.
-2. Validate the source rules and match exact market titles.
+1. List open Polymarket events tagged `ipos` titled “… IPO Closing Market Cap”.
+2. Read the deadline from the rules and the brackets from the market titles.
 3. Map Gamma outcomes by the “Yes” label.
 4. Select a tight midpoint, then the last trade, then the Gamma price.
 5. Normalize the mutually exclusive ladder.
 6. Calculate conditional IPO capitalization and discount only that future branch.
-7. Mix it with the current no-IPO private scenario.
+7. Combine it with the valuation-targets estimate, when there is one.
 8. Preserve provider and fetch timestamps, quotes, assumptions, intermediate values, warnings, and URLs.

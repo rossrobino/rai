@@ -1,8 +1,5 @@
-import type {
-	PredictionIpoMethod,
-	PredictionThresholdMethod,
-} from "@/server/company-schema";
 import {
+	formatDate,
 	formatMoney,
 	type Outcome,
 	type ThresholdObservation,
@@ -53,22 +50,13 @@ function strings(value: unknown) {
 		: [];
 }
 
-function includesDate(value: string, date: string) {
-	const parsed = new Date(`${date}T12:00:00Z`);
-	if (!Number.isFinite(parsed.getTime())) return false;
-	const long = new Intl.DateTimeFormat("en-US", {
-		month: "long",
-		day: "numeric",
-		year: "numeric",
-		timeZone: "UTC",
-	}).format(parsed);
-	const short = new Intl.DateTimeFormat("en-US", {
-		month: "short",
-		day: "numeric",
-		year: "numeric",
-		timeZone: "UTC",
-	}).format(parsed);
-	return value.includes(date) || value.includes(long) || value.includes(short);
+/** Reads the first full date in a market's rules, such as "June 30, 2027". */
+function rulesDate(rules: string) {
+	const match = /\b([A-Z][a-z]+ \d{1,2}, \d{4})\b/.exec(rules)?.[1];
+	const date = match ? new Date(`${match} 12:00 UTC`) : null;
+	return date && !Number.isNaN(date.valueOf())
+		? date.toISOString().slice(0, 10)
+		: null;
 }
 
 const cache = new Map<string, { expires: number; request: Promise<unknown> }>();
@@ -99,38 +87,23 @@ async function json(url: string, ttl = 60_000) {
 	}
 }
 
-function parseEvent(value: unknown, expectedSlug: string) {
-	if (!isRecord(value)) {
-		throw new Error("Polymarket returned an invalid event.");
+/** Lists every open event with a tag. Pages are cached, so repeats are free. */
+async function fetchTagged(tag: string) {
+	const events: Record<string, unknown>[] = [];
+	const limit = 100;
+	for (let offset = 0; ; offset += limit) {
+		const url = new URL("https://gamma-api.polymarket.com/events");
+		url.searchParams.set("tag_slug", tag);
+		url.searchParams.set("closed", "false");
+		url.searchParams.set("limit", String(limit));
+		url.searchParams.set("offset", String(offset));
+		const page = await json(url.toString());
+		if (!Array.isArray(page)) {
+			throw new Error(`Polymarket returned invalid ${tag} events.`);
+		}
+		events.push(...page.filter(isRecord));
+		if (page.length < limit) return events;
 	}
-	const slug = text(value.slug, "event slug");
-	if (slug !== expectedSlug) {
-		throw new Error(`Polymarket returned an unexpected event: ${slug}.`);
-	}
-	if (!Array.isArray(value.markets)) {
-		throw new Error(`Polymarket event ${slug} has no markets.`);
-	}
-	return {
-		slug,
-		title: text(value.title, "event title"),
-		description: text(value.description, "event rules"),
-		resolutionSource: optionalText(value.resolutionSource),
-		updatedAt: optionalText(value.updatedAt),
-		markets: value.markets,
-	};
-}
-
-async function fetchEvents(
-	events: Array<{ id: string; slug: string; url: string; api: string }>,
-) {
-	const values = await Promise.all(
-		events.map(async (event) => ({
-			...parseEvent(await json(event.api), event.slug),
-			id: event.id,
-			url: event.url,
-		})),
-	);
-	return { fetchedAt: new Date().toISOString(), values };
 }
 
 async function fetchParticipants(conditionId: string) {
@@ -191,58 +164,45 @@ function quote(market: Record<string, unknown>, label: string) {
 			: midpoint != null
 				? "Displayed bid–ask midpoint"
 				: "Gamma Yes price",
-		sourceUpdatedAt: optionalText(market.updatedAt),
 	};
 }
 
-/** Fetches and validates the IPO-ladder markets configured for one method. */
-export async function fetchCompanyMarkets(method: PredictionIpoMethod) {
-	const { fetchedAt, values } = await fetchEvents(method.data.events);
-	const outcomes: Outcome[] = [];
-	for (const mapping of method.data.outcomes) {
-		const event = values.find((value) => value.id === mapping.event);
-		const market = event?.markets.find(
-			(value) =>
-				isRecord(value) &&
-				typeof value.groupItemTitle === "string" &&
-				value.groupItemTitle === mapping.sourceTitle,
-		);
-		if (!event || !isRecord(market)) {
-			throw new Error(`Missing expected Polymarket outcome: ${mapping.label}.`);
-		}
+const tags = { targets: "privates", ipos: "ipos" };
 
-		const selected = quote(market, mapping.label);
-		const slug = text(market.slug, "market slug");
-		outcomes.push({
-			key: mapping.key,
-			label: mapping.label,
-			kind: mapping.kind,
-			lower: mapping.lower,
-			upper: mapping.upper,
-			representativeValue:
-				mapping.kind === "range" && mapping.lower == null
-					? method.assumptions.lowerValue
-					: mapping.key === method.upperKey
-						? method.assumptions.upperValue
-						: mapping.representativeValue,
-			rawProbability: selected.rawProbability,
-			sourceEvent: event.title,
-			sourceMarket: slug,
-			sourceQuestion: text(market.question, "market question"),
-			selectedMethod: selected.selectedMethod,
-			bid: selected.bid,
-			ask: selected.ask,
-			lastTrade: selected.lastTrade,
-			volume: number(market.volume),
-			liquidity: number(market.liquidity),
-			sourceUrl: `${event.url}/${slug}`,
-			sourceUpdatedAt: selected.sourceUpdatedAt ?? event.updatedAt,
-			fetchedAt,
-			sortOrder: mapping.sortOrder,
-		});
-	}
+/** A market is ignored in its last days, when its price only reflects expiry. */
+const minimumDays = 7;
 
-	return outcomes.sort((a, b) => a.sortOrder - b.sortOrder);
+/** An IPO ladder that has barely traded holds placeholder quotes. */
+const minimumLadderVolume = 50_000;
+
+export type MarketEvent = {
+	slug: string;
+	title: string;
+	url: string;
+	/** Last calendar day the market covers. */
+	deadline: string;
+};
+
+export type DiscoveredCompany = {
+	slug: string;
+	name: string;
+	/** Rise and fall markets, one per deadline. */
+	targets: MarketEvent[];
+	/** The most traded usable IPO ladder. */
+	ladder?: MarketEvent;
+};
+
+export function companySlug(name: string) {
+	return name
+		.replace(/\(.*?\)/g, "")
+		.trim()
+		.toLocaleLowerCase("en-US")
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "");
+}
+
+function dollars(value: string, unit: string) {
+	return Number(value) * (unit === "T" ? 1_000_000 : 1_000);
 }
 
 /** Reads "↑$1.25T" as an upward target of 1,250,000 (millions of USD). */
@@ -251,72 +211,291 @@ function parseTarget(title: unknown) {
 		typeof title === "string"
 			? /^([↑↓])\s*\$([\d.]+)([BT])$/.exec(title.trim())
 			: null;
-	if (!match) return null;
+	if (!match?.[2] || !match[3]) return null;
 	return {
 		direction: match[1] === "↑" ? ("up" as const) : ("down" as const),
-		value: Number(match[2]) * (match[3] === "T" ? 1_000_000 : 1_000),
+		value: dollars(match[2], match[3]),
 	};
 }
 
-/** Fetches every valuation target that is still open in the configured event. */
-export async function fetchThresholdMarkets(
-	method: PredictionThresholdMethod,
-	participants = true,
-) {
-	const { fetchedAt, values } = await fetchEvents(method.data.events);
-	const event = values[0];
-	if (!event) throw new Error("Missing configured Polymarket event.");
-	const matches = (rules: string) =>
-		rules.includes("Nasdaq Private Market") &&
-		includesDate(rules, method.data.deadline);
-	if (!matches(event.description)) {
-		throw new Error(
-			"Polymarket valuation rules no longer match the configured claim.",
+/** Reads "<$20B", "750B–1T", "$500B+", or "No IPO by ..." as one outcome. */
+function parseBracket(title: unknown) {
+	if (typeof title !== "string") return null;
+	if (/^No IPO\b/i.test(title)) {
+		return { kind: "no_ipo" as const, lower: null, upper: null };
+	}
+	const match =
+		/^(<)?([\d.]+)([BT])?(?:[–-]([\d.]+)([BT])|(\+))?$/.exec(
+			title.replace(/[$\s]/g, ""),
+		) ?? [];
+	const [, below, first, firstUnit, second, secondUnit, above] = match;
+	const unit = firstUnit ?? secondUnit;
+	if (!first || !unit) return null;
+	const value = dollars(first, unit);
+	if (below && !second && !above) {
+		return { kind: "range" as const, lower: null, upper: value };
+	}
+	if (above && !below) {
+		return { kind: "range" as const, lower: value, upper: null };
+	}
+	return second && secondUnit && !below
+		? {
+				kind: "range" as const,
+				lower: value,
+				upper: dollars(second, secondUnit),
+			}
+		: null;
+}
+
+/** Orders a ladder by value, or returns nothing unless it covers every value. */
+function parseLadder(markets: Record<string, unknown>[]) {
+	const parsed = markets.map((market) => {
+		const bracket =
+			market.closed === true ? null : parseBracket(market.groupItemTitle);
+		return bracket ? { ...bracket, market } : null;
+	});
+	const outcomes = parsed.filter((value) => value != null);
+	const ranges = outcomes
+		.filter(({ kind }) => kind === "range")
+		.sort((a, b) => (a.lower ?? 0) - (b.lower ?? 0));
+	const complete =
+		outcomes.length === markets.length &&
+		outcomes.length === ranges.length + 1 &&
+		ranges.length > 1 &&
+		ranges[0]?.lower === null &&
+		ranges.at(-1)?.upper === null &&
+		ranges.every(
+			({ lower }, i) => i === 0 || (lower && lower === ranges[i - 1]?.upper),
 		);
+	return complete
+		? [...ranges, ...outcomes.filter(({ kind }) => kind === "no_ipo")]
+		: null;
+}
+
+function parseEvent(event: Record<string, unknown>) {
+	const title = optionalText(event.title);
+	const slug = optionalText(event.slug);
+	const rules = optionalText(event.description);
+	const deadline = rules ? rulesDate(rules) : null;
+	const markets = Array.isArray(event.markets)
+		? event.markets.filter(isRecord)
+		: [];
+	return title && slug && rules && deadline
+		? {
+				source: {
+					slug,
+					title,
+					url: `https://polymarket.com/event/${slug}`,
+					deadline,
+				} satisfies MarketEvent,
+				rules,
+				markets,
+				updatedAt: optionalText(event.updatedAt),
+				volume: number(event.volume) ?? 0,
+			}
+		: null;
+}
+
+function resolvedYes(market: Record<string, unknown>) {
+	const yes = strings(market.outcomes).findIndex(
+		(outcome) => outcome.toLocaleLowerCase("en-US") === "yes",
+	);
+	return (
+		market.closed === true &&
+		Number(strings(market.outcomePrices)[yes] ?? 0) > 0.99
+	);
+}
+
+/** Finds every company with an open valuation market, and those now public. */
+export async function discoverCompanies(now = new Date()) {
+	const [targets, ipos] = await Promise.all([
+		fetchTagged(tags.targets),
+		fetchTagged(tags.ipos),
+	]);
+	const found = new Map<string, DiscoveredCompany & { ladderVolume: number }>();
+	const listed = new Set<string>();
+	// Events that look like valuation markets but no longer match the format.
+	const unrecognized: string[] = [];
+	const cutoff = now.getTime() + minimumDays * 86_400_000;
+	const current = (deadline: string) =>
+		new Date(`${deadline}T12:00:00Z`).getTime() > cutoff;
+	const entry = (name: string) => {
+		const slug = companySlug(name);
+		const company = found.get(slug) ?? {
+			slug,
+			name,
+			targets: [],
+			ladderVolume: 0,
+		};
+		found.set(slug, company);
+		return company;
+	};
+
+	for (const value of targets) {
+		const title = optionalText(value.title) ?? "";
+		if (!/\bvaluation hit\b/i.test(title)) continue;
+		const name = /^Will (.+?)['’]s? valuation hit\b/i.exec(title)?.[1];
+		const event = parseEvent(value);
+		if (
+			!name ||
+			!event?.rules.includes("Nasdaq Private Market") ||
+			!event.markets.some(({ groupItemTitle }) => parseTarget(groupItemTitle))
+		) {
+			unrecognized.push(title);
+			continue;
+		}
+		if (current(event.source.deadline)) entry(name).targets.push(event.source);
 	}
 
-	return Promise.all(
-		event.markets.flatMap((market) => {
-			// A closed target was already reached, so it no longer has a live price.
-			if (!isRecord(market) || market.closed === true) return [];
-			const target = parseTarget(market.groupItemTitle);
-			if (!target) return [];
+	for (const value of ipos) {
+		const title = optionalText(value.title) ?? "";
+		// "Which companies IPO before 2028?" has one market for each company.
+		if (/\bIPOs? before \d{4}\?$/.test(title) && Array.isArray(value.markets)) {
+			for (const market of value.markets.filter(isRecord)) {
+				const name = optionalText(market.groupItemTitle);
+				if (name && resolvedYes(market)) listed.add(companySlug(name));
+			}
+			continue;
+		}
+		const name = /^(.+?) IPO Closing Market Cap$/i.exec(title)?.[1];
+		if (!name) continue;
+		const event = parseEvent(value);
+		if (!event || !parseLadder(event.markets)) {
+			unrecognized.push(title);
+			continue;
+		}
+		if (!current(event.source.deadline) || event.volume < minimumLadderVolume) {
+			continue;
+		}
+		const company = entry(name);
+		if (event.volume > company.ladderVolume) {
+			company.ladder = event.source;
+			company.ladderVolume = event.volume;
+		}
+	}
 
-			return [
-				(async (): Promise<ThresholdObservation> => {
-					const label = `${target.direction === "up" ? "Rises to" : "Falls to"} ${formatMoney(target.value)}`;
-					if (!matches(text(market.description, "market rules"))) {
-						throw new Error(`Polymarket rules changed for target: ${label}.`);
-					}
-					const selected = quote(market, label);
-					const slug = text(market.slug, "market slug");
-					const conditionId = text(market.conditionId, "condition ID");
-					return {
-						key: `${target.direction}-${target.value}`,
-						label,
-						...target,
-						provider: method.data.provider,
-						rawProbability: selected.rawProbability,
-						sourceEvent: event.title,
-						sourceMarket: slug,
-						sourceQuestion: text(market.question, "market question"),
-						selectedMethod: selected.selectedMethod,
-						bid: selected.bid,
-						ask: selected.ask,
-						lastTrade: selected.lastTrade,
-						volume: number(market.volume),
-						liquidity: number(market.liquidity),
-						participants: participants
-							? await fetchParticipants(conditionId).catch(() => null)
-							: null,
-						sourceUrl: `${event.url}/${slug}`,
-						sourceUpdatedAt: selected.sourceUpdatedAt ?? event.updatedAt,
-						fetchedAt,
-					};
-				})(),
-			];
+	return {
+		companies: [...found.values()].map(
+			({ ladderVolume: _, ...company }): DiscoveredCompany => ({
+				...company,
+				targets: company.targets.toSorted((a, b) =>
+					a.deadline.localeCompare(b.deadline),
+				),
+			}),
+		),
+		listed,
+		unrecognized,
+	};
+}
+
+async function findEvent(tag: string, slug: string) {
+	const value = (await fetchTagged(tag)).find((event) => event.slug === slug);
+	const event = value ? parseEvent(value) : null;
+	if (!event) throw new Error(`Polymarket event ${slug} is no longer open.`);
+	return event;
+}
+
+/** Fetches every outcome of an IPO ladder. */
+export async function fetchLadder(source: MarketEvent) {
+	const event = await findEvent(tags.ipos, source.slug);
+	const ladder = parseLadder(event.markets);
+	if (!ladder) throw new Error(`${source.title} is not a complete ladder.`);
+	const fetchedAt = new Date().toISOString();
+
+	return ladder.map(({ kind, lower, upper, market }, i): Outcome => {
+		const label =
+			kind === "no_ipo"
+				? `No IPO by ${formatDate(source.deadline)}`
+				: lower == null
+					? `Under ${formatMoney(upper ?? 0)}`
+					: upper == null
+						? `Over ${formatMoney(lower)}`
+						: `${formatMoney(lower)}–${formatMoney(upper)}`;
+		const slug = text(market.slug, "market slug");
+		return {
+			key: slug,
+			label,
+			kind,
+			lower,
+			upper,
+			// Open brackets have no midpoint, so a fixed distance is assumed.
+			representativeValue:
+				kind === "no_ipo"
+					? null
+					: lower == null
+						? (upper ?? 0) * 0.75
+						: upper == null
+							? lower * 1.2
+							: (lower + upper) / 2,
+			...quote(market, label),
+			sourceEvent: source.title,
+			sourceMarket: slug,
+			sourceQuestion: text(market.question, "market question"),
+			volume: number(market.volume),
+			liquidity: number(market.liquidity),
+			sourceUrl: `${source.url}/${slug}`,
+			sourceUpdatedAt: optionalText(market.updatedAt) ?? event.updatedAt,
+			fetchedAt,
+			sortOrder: i + 1,
+		};
+	});
+}
+
+/** Fetches every rise and fall target that is still open in the given events. */
+export async function fetchTargets(
+	sources: MarketEvent[],
+	participants = true,
+) {
+	const fetchedAt = new Date().toISOString();
+	const targets = await Promise.all(
+		sources.map(async (source) => {
+			const event = await findEvent(tags.targets, source.slug);
+			return Promise.all(
+				event.markets.map(
+					async (market): Promise<ThresholdObservation | null> => {
+						// A closed target was already reached, so it has no live price.
+						const target =
+							market.closed === true
+								? null
+								: parseTarget(market.groupItemTitle);
+						if (!target) return null;
+						const label = `${target.direction === "up" ? "Rises to" : "Falls to"} ${formatMoney(target.value)}`;
+						let selected: ReturnType<typeof quote>;
+						try {
+							selected = quote(market, label);
+						} catch {
+							// One target without a usable quote does not hide the others.
+							return null;
+						}
+						const slug = text(market.slug, "market slug");
+						return {
+							key: slug,
+							label,
+							...target,
+							deadline: source.deadline,
+							provider: "polymarket",
+							...selected,
+							sourceEvent: source.title,
+							sourceMarket: slug,
+							sourceQuestion: text(market.question, "market question"),
+							volume: number(market.volume),
+							liquidity: number(market.liquidity),
+							participants: participants
+								? await fetchParticipants(
+										text(market.conditionId, "condition ID"),
+									).catch(() => null)
+								: null,
+							sourceUrl: `${source.url}/${slug}`,
+							sourceUpdatedAt:
+								optionalText(market.updatedAt) ?? event.updatedAt,
+							fetchedAt,
+						};
+					},
+				),
+			);
 		}),
 	);
+	return targets.flat().filter((target) => target != null);
 }
 
 function parseRelease(event: unknown): ReleaseMarket | null {
@@ -367,22 +546,7 @@ function parseRelease(event: unknown): ReleaseMarket | null {
 
 /** Discovers every open "model released by" event for the supported labs. */
 export async function fetchReleaseMarkets() {
-	const events: unknown[] = [];
-	const limit = 100;
-	for (let offset = 0; ; offset += limit) {
-		const url = new URL("https://gamma-api.polymarket.com/events");
-		url.searchParams.set("tag_slug", "ai-releases");
-		url.searchParams.set("closed", "false");
-		url.searchParams.set("limit", String(limit));
-		url.searchParams.set("offset", String(offset));
-		const page = await json(url.toString());
-		if (!Array.isArray(page)) {
-			throw new Error("Polymarket returned invalid release events.");
-		}
-		events.push(...page);
-		if (page.length < limit) break;
-	}
-
+	const events = await fetchTagged("ai-releases");
 	return {
 		fetchedAt: new Date().toISOString(),
 		markets: events

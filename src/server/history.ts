@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, max, ne } from "drizzle-orm";
 import type { MarketPrice } from "@/server/alpha-vantage";
 import { getDatabase } from "@/server/db";
 import {
@@ -263,6 +263,43 @@ export async function recordMarketPrices(
 		.returning({ id: marketPrices.id });
 
 	return { inserted: inserted.length };
+}
+
+/** Returns the latest recorded estimate of every company, past or present. */
+export async function getRecordedCompanies(db = getDatabase()) {
+	// SQLite takes the other columns from the row that holds the maximum.
+	const rows = await db
+		.select({
+			slug: valuationSnapshots.companySlug,
+			value: valuationSnapshots.value,
+			bucket: max(valuationRuns.bucket),
+			observedAt: valuationRuns.observedAt,
+		})
+		.from(valuationSnapshots)
+		.innerJoin(valuationRuns, eq(valuationSnapshots.runId, valuationRuns.id))
+		.groupBy(valuationSnapshots.companySlug);
+	return rows.map(({ slug, value, bucket, observedAt }) => ({
+		slug,
+		value,
+		bucket: bucket ?? "",
+		observedAt: observedAt.toISOString(),
+	}));
+}
+
+export type RecordedCompany = Awaited<
+	ReturnType<typeof getRecordedCompanies>
+>[number];
+
+/** Returns when the latest snapshot ran. */
+export async function getLatestRun(db = getDatabase()) {
+	const run = (
+		await db
+			.select({ observedAt: valuationRuns.observedAt })
+			.from(valuationRuns)
+			.orderBy(desc(valuationRuns.bucket))
+			.limit(1)
+	)[0];
+	return run?.observedAt.toISOString();
 }
 
 /** Returns the latest comparable valuation from an earlier US Eastern day. */

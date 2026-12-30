@@ -50,8 +50,19 @@ test("the snapshot job runs in a function without ISR", () => {
 	assert.match(config, /new URL\("cron\.func", functions\)/);
 	assert.match(
 		config,
-		/output\.routes\.unshift\(\{\s*src: "\^\/api\/cron\/\(\.\*\)\$",\s*dest: "\/cron\?__pathname=api\/cron\/\$1"/,
+		/output\.routes\.unshift\(\s*\{\s*src: "\^\/api\/cron\/\(\.\*\)\$",\s*dest: "\/cron\?__pathname=api\/cron\/\$1"/,
 	);
+});
+
+test("the status check is not cached and opens an issue", async () => {
+	const workflow = await readFile(
+		new URL("../.github/workflows/market-status.yml", import.meta.url),
+		"utf8",
+	);
+
+	assert.match(config, /src: "\^\/api\/status\$"/);
+	assert.match(workflow, /https:\/\/rai\.robino\.dev\/api\/status/);
+	assert.match(workflow, /issues: write/);
 });
 
 test("the daily snapshot job also stores QQQ history", () => {

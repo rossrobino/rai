@@ -11,7 +11,9 @@ import type { MarketPrice } from "../src/server/alpha-vantage";
 import * as schema from "../src/server/db/schema";
 import {
 	alignPrices,
+	getLatestRun,
 	getPreviousValuation,
+	getRecordedCompanies,
 	getValuationHistory,
 	methodRevision,
 	peerIndex,
@@ -252,6 +254,18 @@ test("daily valuation snapshots are stored once and returned chronologically", a
 				},
 			],
 		);
+		assert.deepEqual(
+			(await getRecordedCompanies(db)).map(({ slug, value, bucket }) => [
+				slug,
+				value,
+				bucket,
+			]),
+			[
+				["peer", 165_000, "2027-02-02"],
+				["test", 175_000, "2027-02-02"],
+			],
+		);
+		assert.equal(await getLatestRun(db), "2027-02-02T12:00:00.000Z");
 
 		await recordValuations(
 			[{ ...observation, value: 90_000 }],

@@ -1,93 +1,170 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type {
-	PredictionIpoMethod,
-	PredictionThresholdMethod,
-} from "../src/server/company-schema";
-import {
-	fetchCompanyMarkets,
-	fetchThresholdMarkets,
-} from "../src/server/polymarket";
 
-const method = (slug: string) =>
-	({
-		data: {
-			events: [
-				{ id: slug, slug, url: "", api: `https://test.invalid/${slug}` },
-			],
-			outcomes: [],
-		},
-	}) as unknown as PredictionIpoMethod;
+const now = new Date("2027-01-10T12:00:00Z");
+const deadline = "2027-12-31";
 
-const answer = (slug: string) =>
-	Response.json({ slug, title: "Title", description: "Rules", markets: [] });
+/** Loads the module again, so each test starts with an empty request cache. */
+let copy = 0;
+function load(): Promise<typeof import("../src/server/polymarket")> {
+	return import(`../src/server/polymarket?copy=${copy++}`);
+}
 
-test("a failed Polymarket request is tried once more, and no more than that", async (t) => {
-	const statuses = [503, 200, 503, 503];
-	const mock = t.mock.method(globalThis, "fetch", async (input: string) =>
-		statuses.shift() === 200
-			? answer(input.split("/").at(-1) ?? "")
-			: new Response(null, { status: 503 }),
+function serve(t: test.TestContext, tags: Record<string, unknown[]>) {
+	return t.mock.method(globalThis, "fetch", async (input: string) =>
+		Response.json(
+			tags[new URL(input).searchParams.get("tag_slug") ?? ""] ?? [],
+		),
 	);
+}
 
-	// the second try answers, so any error is about the empty test event
-	await fetchCompanyMarkets(method("recovers")).catch((error: Error) =>
-		assert.doesNotMatch(error.message, /HTTP 503/),
-	);
-	assert.equal(mock.mock.callCount(), 2);
-
-	await assert.rejects(fetchCompanyMarkets(method("down")), /HTTP 503/);
-	assert.equal(mock.mock.callCount(), 4);
-});
-
-const rules =
-	"Resolves on the valuation reported by Nasdaq Private Market, LLC by December 31, 2027.";
-
-const target = (
-	groupItemTitle: string,
-	values: Record<string, unknown> = {},
-) => ({
+const market = (groupItemTitle: string, values = {}) => ({
 	groupItemTitle,
-	question: `Will it hit ${groupItemTitle}?`,
-	slug: "target",
+	question: `Will it be ${groupItemTitle}?`,
+	slug: groupItemTitle,
 	conditionId: "0x0",
-	description: rules,
 	outcomes: '["Yes", "No"]',
 	outcomePrices: '["0.5", "0.5"]',
 	closed: false,
 	...values,
 });
 
-const targets = (slug: string) =>
-	({
-		data: {
-			provider: "polymarket",
-			deadline: "2027-12-31",
-			events: [
-				{ id: slug, slug, url: "", api: `https://test.invalid/${slug}` },
-			],
-		},
-	}) as unknown as PredictionThresholdMethod;
+const targets = (name: string, date = "December 31, 2027", values = {}) => ({
+	title: `Will ${name} valuation hit __ by ${date}?`,
+	slug: `${name}-${date}`,
+	description: `Resolves on the figure reported by Nasdaq Private Market, LLC between market creation and ${date}.`,
+	markets: [market("↑$1T"), market("↓$900B")],
+	...values,
+});
 
-function serve(t: test.TestContext, markets: unknown[], description = rules) {
-	t.mock.method(globalThis, "fetch", async (input: string) =>
-		Response.json({
-			slug: input.split("/").at(-1),
-			title: "Title",
-			description,
-			markets,
-		}),
+const ladder = (name: string, values = {}) => ({
+	title: `${name} IPO Closing Market Cap`,
+	slug: `${name}-ladder`,
+	description: "If no IPO occurs by December 31, 2027, 11:59 PM ET, ...",
+	volume: 100_000,
+	markets: [
+		market("No IPO before 2028"),
+		market("$1T+"),
+		market("<500B"),
+		market("500–750B"),
+		market("$750B-$1T"),
+	],
+	...values,
+});
+
+test("a failed Polymarket request is tried once more, and no more than that", async (t) => {
+	const statuses = [503, 200, 503, 503];
+	const mock = t.mock.method(globalThis, "fetch", async () =>
+		statuses.shift() === 200
+			? Response.json([])
+			: new Response(null, { status: 503 }),
 	);
-}
 
-test("open valuation targets are discovered in both directions", async (t) => {
-	serve(t, [
-		target("↑$1.25T", { bestBid: 0.4, bestAsk: 0.5 }),
-		target("↓$950B", { bestBid: 0.2, bestAsk: 0.7, lastTradePrice: 0.3 }),
-		target("↓$900B", { bestBid: 0.2, bestAsk: 0.4, lastTradePrice: 0.9 }),
-		target("↑$1.0T", { closed: true }),
-	]);
-	const result = await fetchThresholdMarkets(targets("discovers"), false);
+	await (await load()).fetchReleaseMarkets();
+	assert.equal(mock.mock.callCount(), 2);
+
+	await assert.rejects((await load()).fetchReleaseMarkets(), /HTTP 503/);
+	assert.equal(mock.mock.callCount(), 4);
+});
+
+test("companies are discovered from their open markets", async (t) => {
+	serve(t, {
+		privates: [
+			targets("OpenAI's"),
+			targets("OpenAI’s", "June 30, 2027"),
+			targets("Epic Games'"),
+			// in its last days, its price only reflects expiry
+			targets("Expiring's", "January 15, 2027"),
+			{ title: "Anduril vs Boeing - higher valuation?", markets: [] },
+		],
+		ipos: [
+			ladder("OpenAI"),
+			ladder("Discord"),
+			// placeholder quotes that hardly anyone has traded
+			ladder("Stripe", { volume: 900 }),
+			{ title: "OpenAI IPO by...?", markets: [] },
+		],
+	});
+	const { discoverCompanies } = await load();
+	const result = await discoverCompanies(now);
+
+	assert.deepEqual(
+		result.companies.map((company) => [
+			company.slug,
+			company.name,
+			company.targets.map(({ deadline }) => deadline),
+			company.ladder?.slug,
+		]),
+		[
+			["openai", "OpenAI", ["2027-06-30", deadline], "OpenAI-ladder"],
+			["epic-games", "Epic Games", [deadline], undefined],
+			["discord", "Discord", [], "Discord-ladder"],
+		],
+	);
+	assert.deepEqual(result.unrecognized, []);
+});
+
+test("companies with a confirmed IPO are reported as listed", async (t) => {
+	const closed = (yes: number) => ({
+		closed: true,
+		outcomePrices: JSON.stringify([String(yes), String(1 - yes)]),
+	});
+	serve(t, {
+		ipos: [
+			{
+				title: "Which companies IPO before 2028?",
+				markets: [
+					market("Anthropic", closed(1)),
+					market("Brex", closed(0)),
+					market("Moonshot AI (Kimi)", closed(1)),
+					market("Stripe"),
+				],
+			},
+		],
+	});
+	const { discoverCompanies } = await load();
+
+	assert.deepEqual(
+		[...(await discoverCompanies(now)).listed],
+		["anthropic", "moonshot-ai"],
+	);
+});
+
+test("markets that change format are reported instead of guessed", async (t) => {
+	const event = targets("Stripe's");
+	serve(t, {
+		privates: [
+			{ ...event, title: "How high will Stripe's valuation hit?" },
+			{ ...event, description: "Resolves on press reports in 2027." },
+			{ ...event, markets: [market("above 200")] },
+		],
+		ipos: [ladder("Gap", { markets: [market("<1B"), market("2B+")] })],
+	});
+	const { discoverCompanies } = await load();
+	const result = await discoverCompanies(now);
+
+	assert.equal(result.companies.length, 0);
+	assert.equal(result.unrecognized.length, 4);
+});
+
+test("open targets are read in both directions", async (t) => {
+	serve(t, {
+		privates: [
+			targets("OpenAI's", undefined, {
+				markets: [
+					market("↑$1.25T", { bestBid: 0.4, bestAsk: 0.5 }),
+					market("↓$950B", { bestBid: 0.2, bestAsk: 0.7, lastTradePrice: 0.3 }),
+					market("↓$900B", { bestBid: 0.2, bestAsk: 0.4, lastTradePrice: 0.9 }),
+					// already reached, and a crossed quote
+					market("↑$1.0T", { closed: true }),
+					market("↑$2T", { bestBid: 0.6, bestAsk: 0.5 }),
+				],
+			}),
+		],
+	});
+	const { discoverCompanies, fetchTargets } = await load();
+	const { companies } = await discoverCompanies(now);
+	const result = await fetchTargets(companies[0]?.targets ?? [], false);
 
 	assert.deepEqual(
 		result.map(({ direction, value, rawProbability, selectedMethod }) => [
@@ -105,10 +182,23 @@ test("open valuation targets are discovered in both directions", async (t) => {
 	);
 });
 
-test("valuation targets are rejected when the source rules change", async (t) => {
-	serve(t, [target("↑$1T")], rules.replace("2027", "2028"));
-	await assert.rejects(
-		fetchThresholdMarkets(targets("changed"), false),
-		/no longer match/,
+test("an IPO ladder is ordered and its open brackets get a value", async (t) => {
+	serve(t, { ipos: [ladder("OpenAI")] });
+	const { discoverCompanies, fetchLadder } = await load();
+	const source = (await discoverCompanies(now)).companies[0]?.ladder;
+	assert.ok(source);
+
+	assert.deepEqual(
+		(await fetchLadder(source)).map(({ label, representativeValue }) => [
+			label,
+			representativeValue,
+		]),
+		[
+			["Under $500B", 375_000],
+			["$500B–$750B", 625_000],
+			["$750B–$1T", 875_000],
+			["Over $1T", 1_200_000],
+			["No IPO by Dec 31, 2027", null],
+		],
 	);
 });
