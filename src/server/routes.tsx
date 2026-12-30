@@ -73,7 +73,16 @@ type Quote = {
 	fetchedAt: string;
 };
 
-function Navigation() {
+function Navigation(_: object, c: Context) {
+	/** Marks the link to this page, or to the page that it belongs to. */
+	const current = (path: string, section = path) => {
+		const { pathname } = c.url;
+		return pathname === path
+			? "page"
+			: pathname.startsWith(`${section}/`)
+				? "true"
+				: undefined;
+	};
 	return (
 		<>
 			<home.Anchor>
@@ -81,10 +90,18 @@ function Navigation() {
 				Rai
 			</home.Anchor>
 			<nav aria-label="Primary navigation">
-				<valuations.Anchor>Valuations</valuations.Anchor>
-				<releases.Anchor>Releases</releases.Anchor>
-				<methodologies.Anchor>Methodology</methodologies.Anchor>
-				<roadmap.Anchor>Roadmap</roadmap.Anchor>
+				<valuations.Anchor aria-current={current("/valuations", "/companies")}>
+					Valuations
+				</valuations.Anchor>
+				<releases.Anchor aria-current={current("/releases")}>
+					Releases
+				</releases.Anchor>
+				<methodologies.Anchor aria-current={current("/methodology")}>
+					Methodology
+				</methodologies.Anchor>
+				<roadmap.Anchor aria-current={current("/roadmap")}>
+					Roadmap
+				</roadmap.Anchor>
 			</nav>
 		</>
 	);
@@ -238,7 +255,7 @@ export const valuations = Route.get("/valuations").use((c) => {
 			title="Private-company valuations"
 			description="What private companies like OpenAI and Stripe may be worth today, estimated from prediction-market prices."
 		>
-			<main id="content">
+			<main id="content" class="wide">
 				<header>
 					<h1>Valuations</h1>
 					<p>
@@ -246,8 +263,14 @@ export const valuations = Route.get("/valuations").use((c) => {
 						prediction-market prices.
 					</p>
 				</header>
-				<ValuationIndex catalog={catalog} history={history} />
-				<CompanyList catalog={catalog} />
+				<div class="columns">
+					<div>
+						<ValuationIndex catalog={catalog} history={history} />
+					</div>
+					<div>
+						<CompanyList catalog={catalog} />
+					</div>
+				</div>
 				<footer>
 					<p>
 						1D compares each estimate with the last snapshot from an earlier
