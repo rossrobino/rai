@@ -48,7 +48,7 @@ import {
 	type Release,
 } from "@/server/releases";
 import { roadmapItems, type RoadmapItem } from "@/server/roadmap";
-import { Facts, Layout } from "@/server/ui";
+import { Facts, Layout, mark } from "@/server/ui";
 
 const units = {
 	monetaryValues: "millions of USD",
@@ -65,7 +65,10 @@ type Quote = {
 function Navigation() {
 	return (
 		<>
-			<home.Anchor>Rai</home.Anchor>
+			<home.Anchor>
+				<img src={mark} alt="" width="20" height="20" />
+				Rai
+			</home.Anchor>
 			<nav aria-label="Primary navigation">
 				<releases.Anchor>Releases</releases.Anchor>
 				<methodologies.Anchor>Methodology</methodologies.Anchor>

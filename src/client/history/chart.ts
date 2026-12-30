@@ -193,6 +193,7 @@ export function render(element: HTMLElement) {
 		const current = rai.findLast(([, value]) => value != null);
 		chart.setOption(
 			{
+				textStyle: { fontFamily: getComputedStyle(element).fontFamily },
 				animation: !reduced,
 				animationDuration: 260,
 				animationEasing: "cubicInOut",

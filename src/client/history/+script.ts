@@ -3,7 +3,10 @@ const elements = document.querySelectorAll<HTMLElement>(
 );
 
 if (elements.length > 0) {
-	void import("./chart").then(({ render }) => {
-		for (const element of elements) render(element);
-	});
+	// The chart draws its text on a canvas, so it needs the page font first.
+	void Promise.all([import("./chart"), document.fonts.ready]).then(
+		([{ render }]) => {
+			for (const element of elements) render(element);
+		},
+	);
 }

@@ -1,6 +1,7 @@
 import * as analyticsScript from "client:script/analytics";
 import * as style from "client:style";
 import { Render, type JSX } from "ovr";
+import font from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?no-inline";
 import mark from "@/assets/rai-mark.svg?no-inline";
 import og from "@/assets/rai-og.png?no-inline";
 export function Layout(props: {
@@ -56,6 +57,13 @@ export function Layout(props: {
 					content="Rai — private-company valuations from prediction-market data"
 				/>
 				<link rel="icon" href={mark} type="image/svg+xml" />
+				<link
+					rel="preload"
+					href={font}
+					as="font"
+					type="font/woff2"
+					crossorigin
+				/>
 				{Render.html(style.tags)}
 				{Render.html(analyticsScript.tags)}
 				{props.head}
@@ -99,6 +107,8 @@ export function Layout(props: {
 		</html>
 	);
 }
+
+export { mark };
 
 /** A plain list of labels and values. */
 export function Facts({ rows }: { rows: [string, string][] }) {
