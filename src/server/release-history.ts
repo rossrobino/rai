@@ -19,6 +19,10 @@ export const historySources = [
 	},
 	{ name: "Z.ai", url: "https://docs.z.ai/release-notes/new-released" },
 	{ name: "Mistral", url: "https://docs.mistral.ai/resources/release-notes" },
+	{
+		name: "Amazon",
+		url: "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
+	},
 ];
 
 /**
@@ -131,6 +135,7 @@ const history: Record<string, Array<[date: string, ...names: string[]]>> = {
 		["2026-10-06", "Mistral Large 4"],
 	],
 	microsoft: [["2026-06-02", "MAI-Thinking-1"]],
+	amazon: [["2026-12-01", "Ergo-1.0"]],
 };
 
 export const releaseHistory: PastRelease[] = Object.entries(history).flatMap(
