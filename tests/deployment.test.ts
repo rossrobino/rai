@@ -168,6 +168,12 @@ test("the production database uses libSQL's serverless HTTP driver", () => {
 	assert.doesNotMatch(database, /from "drizzle-orm\/libsql"/);
 });
 
+test("cached pages do not depend on the Accept header", async () => {
+	const app = await readFile("src/server/+app.tsx", "utf8");
+	assert.match(app, /headers\.delete\("Accept"\)/);
+	assert.match(app, /response\.headers\.delete\("Vary"\)/);
+});
+
 test("errors and unknown addresses are answered around every route", async () => {
 	const app = await readFile("src/server/+app.tsx", "utf8");
 	assert.match(app, /app\.use\(errors, notFound, pages\)/);
