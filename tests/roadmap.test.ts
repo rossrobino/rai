@@ -9,14 +9,14 @@ const routes = await readFile(
 );
 
 test("the public roadmap has unique, validated workstreams", () => {
-	assert.equal(roadmapItems.length, 6);
+	assert.equal(roadmapItems.length, 10);
 	assert.equal(
 		new Set(roadmapItems.map((item) => item.id)).size,
 		roadmapItems.length,
 	);
 	assert.deepEqual(
 		new Set(roadmapItems.map((item) => item.stage)),
-		new Set(["foundation", "coverage", "instruments"]),
+		new Set(["foundation", "coverage", "instruments", "shipped"]),
 	);
 });
 

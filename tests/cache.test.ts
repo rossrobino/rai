@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "bun:test";
+import { afterEach, mock, spyOn, test } from "bun:test";
 import { App, Route, type Context } from "ovr";
 import { jsx } from "ovr/jsx-runtime";
 import { cache, skipCache } from "../src/server/cache";
@@ -44,19 +44,42 @@ test("a finished page is cached for a day, apart from its Markdown", async () =>
 	}
 });
 
-test("a page that lost its data is sent whole, then fails to finish", async () => {
-	const reader = (await get("/failed")).body?.getReader();
-	assert.ok(reader);
-	let page = "";
-	const decoder = new TextDecoder();
-	await assert.rejects(async () => {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) return;
-			page += decoder.decode(value, { stream: true });
-		}
-	}, /Not cached/);
-	assert.match(page, /Unavailable\.[\s\S]*Footer\./);
+const context = Symbol.for("@vercel/request-context");
+
+/** Stands in for Vercel, and collects the tags that were deleted. */
+function vercel() {
+	const deleted: unknown[] = [];
+	const waiting: Promise<unknown>[] = [];
+	Reflect.set(globalThis, context, {
+		get: () => ({
+			waitUntil: (promise: Promise<unknown>) => waiting.push(promise),
+			purge: {
+				dangerouslyDeleteByTag: async (tag: string) => deleted.push(tag),
+			},
+		}),
+	});
+	return { deleted, done: () => Promise.all(waiting) };
+}
+
+afterEach(() => {
+	mock.restore();
+	Reflect.deleteProperty(globalThis, context);
+});
+
+test("a page that lost its data is sent whole, then deleted from the CDN", async () => {
+	spyOn(Bun, "sleep").mockImplementation(
+		() => new Promise((resolve) => setTimeout(resolve, 1)),
+	);
+	const { deleted, done } = vercel();
+
+	const page = await get("/page");
+	await page.text();
+	const failed = await get("/failed");
+	assert.match(await failed.text(), /Unavailable\.[\s\S]*Footer\./);
+	await done();
+
+	assert.equal(failed.headers.get("Vercel-Cache-Tag"), "%2Ffailed");
+	assert.deepEqual(deleted, ["%2Ffailed"]);
 });
 
 test("errors, partial data, and private responses are not cached", async () => {

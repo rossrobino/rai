@@ -1,4 +1,6 @@
 import { Render, Route, type Context, type JSX, type Middleware } from "ovr";
+import mathRegular from "katex/dist/fonts/KaTeX_Main-Regular.woff2";
+import mathItalic from "katex/dist/fonts/KaTeX_Math-Italic.woff2";
 import { skipCache } from "@/server/cache";
 import {
 	getArchivedCompany,
@@ -112,6 +114,7 @@ const roadmapStages: Array<{ id: RoadmapItem["stage"]; title: string }> = [
 	{ id: "foundation", title: "Measurement" },
 	{ id: "coverage", title: "Coverage" },
 	{ id: "instruments", title: "Instruments" },
+	{ id: "shipped", title: "Shipped" },
 ];
 
 const roadmapStatus = {
@@ -119,6 +122,7 @@ const roadmapStatus = {
 	candidate: "Candidate",
 	"permission-gated": "Needs permission",
 	concept: "Concept",
+	shipped: "December 2026",
 };
 
 function expose(headers: Headers) {
@@ -232,7 +236,10 @@ export const valuations = Route.get("/valuations").use((c) => {
 				<footer>
 					<p>
 						1D compares each estimate with the last snapshot from an earlier
-						day. Companies come and go as their markets open and close.
+						day. Companies come and go as their markets open and close.{" "}
+						<methodologies.Anchor>
+							How values are estimated
+						</methodologies.Anchor>
 					</p>
 					<ArchivedCompanies catalog={catalog} />
 				</footer>
@@ -338,18 +345,17 @@ export const releases = Route.get("/releases").use(() => (
 			<ReleaseList />
 			<footer>
 				<p>
-					Each market prices the chance that a model is public by a deadline.
-					The date shown is where those chances cross 50%, assuming a steady
-					rise between deadlines. The likely window runs from 25% to 75%. When
-					the last deadline is still below 50%, Rai shows “After” that deadline
-					instead of guessing, and lists the model under “No date yet”.
+					The date is when the market’s odds of a release reach 50%.{" "}
+					<methodology.Anchor
+						params={{ method: "prediction-market-release-dates" }}
+					>
+						How dates are estimated
+					</methodology.Anchor>
 				</p>
 				<p>
-					A “+” means that version or any higher one counts. The linked
-					Polymarket rules define a release. Many of these markets are small, so
-					a single trade can move a date.
+					+ That version or any higher one counts. * Wide bid–ask spread, so the
+					date is less reliable.
 				</p>
-				<p>* Wide bid–ask spread, so the date is less reliable.</p>
 			</footer>
 		</main>
 	</Page>
@@ -1622,18 +1628,48 @@ function MethodSources(props: { method: string }) {
 
 export const methodologies = Route.get("/methodology").use(() => (
 	<Page
-		title="Valuation methodologies"
-		description="A plain-language directory of Rai’s Polymarket-based company valuation methods and their distinct measurement targets."
+		title="Methodology"
+		description="How Rai turns prediction-market odds into company values and AI model release dates."
 	>
 		<main id="content">
 			<header>
 				<h1>Methodology</h1>
-				<p>
-					How Rai turns market prices into company valuations. Each method gives
-					a current value, and Rai averages the ones available. Release dates
-					are explained on the <releases.Anchor>releases page</releases.Anchor>.
-				</p>
+				<p>How Rai turns market odds into values and dates.</p>
 			</header>
+			<div class="prose">
+				<p>
+					Every estimate starts with a price. A Polymarket share that pays $1 if
+					something happens and trades at 40¢ puts the chance at about 40%. One
+					price answers one yes-or-no question. Rai reads many of them about the
+					same company or model, and finds the value or date that fits.
+				</p>
+				<h2>Values</h2>
+				<p>
+					Some markets ask whether a company’s valuation will rise or fall to
+					set levels by a deadline. Rai finds the value today that best explains
+					all of those odds at once.
+				</p>
+				<p>
+					Others ask what a company will be worth on its first day of trading.
+					Rai weighs each answer by its odds and discounts the result to today,
+					at 10% a year. For a company with both kinds of market, it shows the
+					average.
+				</p>
+				<h2>Dates</h2>
+				<p>
+					Release markets ask whether a model will be out by each of several
+					deadlines. The date Rai shows is when those odds reach 50%, assuming
+					they rise steadily from one deadline to the next. If they never reach
+					50%, Rai says so instead of guessing.
+				</p>
+				<h2>Precision</h2>
+				<p>
+					An exact figure or day is the middle of a range, not a promise. Many
+					of these markets are small, so one trade can move an estimate. Open a
+					company or a model to see the odds behind it.
+				</p>
+				<h2>In detail</h2>
+			</div>
 			<ul class="list methods">
 				{methods.map(({ name, content }) => (
 					<li>
@@ -1651,7 +1687,7 @@ export const methodologies = Route.get("/methodology").use(() => (
 export const roadmap = Route.get("/roadmap").use(() => (
 	<Page
 		title="Public roadmap"
-		description="Rai’s public roadmap for valuation research, broader market coverage, method calibration, and the long-term Rai Stone instrument concept."
+		description="Rai’s public roadmap for prediction-market estimates: accuracy, coverage, and the long-term Rai Stone instrument concept."
 	>
 		<main id="content">
 			<header>
@@ -1687,7 +1723,7 @@ export const roadmap = Route.get("/roadmap").use(() => (
 				</section>
 			))}
 			<footer>
-				<p>Reviewed August 6, 2026.</p>
+				<p>Reviewed December 30, 2026.</p>
 			</footer>
 		</main>
 	</Page>
@@ -1713,13 +1749,14 @@ function StoneModel() {
 	);
 }
 
-export const health = Route.get("/health").use((c) =>
-	c.json({
+export const health = Route.get("/health").use((c) => {
+	c.res.headers.set("Cache-Control", "private, no-store");
+	return c.json({
 		status: "ok",
 		framework: "ovr",
 		methods: methods.length,
-	}),
-);
+	});
+});
 
 /**
  * Lists anything that needs a person, such as a company that lost its market.
@@ -1793,6 +1830,7 @@ export const methodology = Route.get("/methodology/:method").use(async (c) => {
 		<Page
 			title={frontmatter.title}
 			description={frontmatter.description}
+			fonts={[mathRegular, mathItalic]}
 			entries={[mathEntry]}
 		>
 			<main id="content">

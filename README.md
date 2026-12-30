@@ -10,7 +10,7 @@ time.
 
 ## What Rai calculates
 
-Rai currently implements two component methods and one ensemble:
+For values, Rai implements two component methods and one ensemble:
 
 1. **Prediction-market IPO ladder** — estimates an IPO-cap current equivalent
    from mutually exclusive first-day public market-cap outcomes. The future IPO
@@ -65,10 +65,11 @@ does not extrapolate past the last deadline.
 ## Stack
 
 - OVR routes, server components, schemas, and streaming
-- Domco and Vite
+- Bun and [crumpet](https://github.com/rossrobino/crumpet) to serve and build
+  (`build.ts`)
 - TypeScript
-- `@robino/md` with the Vite import plugin
-- `@mdit/plugin-katex` and KaTeX
+- `@robino/md` with `@mdit/plugin-katex` and KaTeX, run at build time by a macro
+  (`src/server/read-methods.ts`), so neither is part of the server
 - Geist for text and Geist Mono for figures, self-hosted through Fontsource
 - `src/client/uico.css`, a copy of [uico](https://uico.robino.dev) with a
   black-and-white theme, plus a small `+style.css`
@@ -80,9 +81,9 @@ does not extrapolate past the last deadline.
 ## Local development
 
 ```sh
-npm install
-npm run db:migrate
-npm run dev
+bun install
+bun run db:migrate
+bun run dev
 ```
 
 Copy `.env.example` to `.env` and configure:
@@ -93,21 +94,21 @@ Copy `.env.example` to `.env` and configure:
 - `ALPHA_VANTAGE_API_KEY` — a free Alpha Vantage key used only by the daily
   snapshot job to retrieve QQQ closing prices.
 
-Vite loads the local `.env` file into the server process. Browser code does not
-receive these values.
+Bun loads the local `.env` file. Browser code does not receive these values.
+Restart the dev server after editing a document in `src/content/methods`.
 
 Useful checks:
 
 ```sh
-npm run check
-npm test
-npm run build
+bun run check
+bun test
+bun run build
 ```
 
 ## Vercel deployment
 
-The official `@domcojs/vercel` adapter runs during `npm run build` and produces
-a Vercel Build Output API bundle in `.vercel/output`.
+`bun run build` writes a Vercel Build Output API bundle to `.vercel/output`, which
+runs on Vercel’s Bun 1.4 runtime. `vercel.json` sets the Bun version of the build.
 
 In Vercel, select the **Other** framework preset and leave the build and output
 settings at their defaults. Vercel will run the package build script and use the
@@ -119,11 +120,23 @@ Vercel project before deploying. The generated deployment configuration register
 fits the Hobby plan’s daily cron limit. Vercel sends `CRON_SECRET` as a bearer
 token; the route rejects unauthenticated requests and is marked `no-store`.
 
-ISR and the snapshot job are independent: the build gives `/api/cron/*` its own
-copy of the function without ISR, so a cached response never stands in for a run.
+### Caching and streaming
+
+`src/server/cache.ts` lets Vercel’s CDN keep each successful page and API response
+for a day. The first visit after that still gets the saved page while a new one
+renders. HTML and Markdown are kept apart by `Vary: Accept`. Errors, the snapshot
+job, and `/api/status` are never cached.
+
+Pages stream: the head and title are sent at once, and the browser loads fonts,
+styles, and scripts while the market data loads. The cache header is therefore
+sent before Rai knows whether the data will load. If some of it fails, call
+`skipCache(c)`, and the page is deleted from the CDN by its cache tag about two
+seconds after it was sent.
+
+### Daily snapshot
+
 The job writes one observation per US Eastern calendar date. Company pages read
-the saved history during server rendering. A page is cached for a day; the first
-visit after that still gets the saved page while a new one renders.
+the saved history during server rendering.
 Repeated job requests on the same US Eastern calendar date are idempotent. The
 same job makes one Alpha Vantage request and stores any previously unseen QQQ
 daily closes returned by the compact `TIME_SERIES_DAILY` response. A QQQ failure
@@ -132,7 +145,7 @@ does not discard the primary valuation snapshot.
 ## Public API
 
 Open `/api` for the endpoint directory. The public read-only endpoints allow
-cross-origin `GET` requests and use the same one-day ISR window as the site.
+cross-origin `GET` requests and use the same one-day cache as the site.
 No API key is required.
 
 Monetary values are expressed in millions of US dollars. Probabilities and
@@ -158,7 +171,7 @@ metadata where numeric valuation data is returned.
 - `/api/companies/:name/methods/:method` — current method calculation as JSON
 - `/api/cron/snapshot-valuations` — authenticated daily history writer
 - `/api/status` — uncached health of the market data and daily snapshot
-- `/methodology` — method directory
+- `/methodology` — how values and dates are estimated, and every method
 - `/methodology/:method` — build-time-rendered methodology document
 - `/releases` — expected AI model release dates in chronological order
 - `/roadmap` — public research, data-source, and product roadmap
@@ -198,8 +211,8 @@ is for personal, non-commercial use; review its
 Rai or redistributing the underlying market data more broadly.
 
 The database schema is in `src/server/db/schema.ts`; generated SQL migrations
-are committed under `drizzle/`. Run `npm run db:generate` after schema changes
-and `npm run db:migrate` to apply pending migrations.
+are committed under `drizzle/`. Run `bun run db:generate` after schema changes
+and `bun run db:migrate` to apply pending migrations.
 
 ## Quote selection and validation
 
