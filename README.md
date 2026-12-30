@@ -65,7 +65,8 @@ does not extrapolate past the last deadline.
 Past releases in 2026 are listed in `src/server/release-history.ts`, mostly from
 the labs’ own release notes. Later ones are added from the same tag: market rules
 often name the previous model and its date, and settled markets give the rest.
-The timeline gives each line of models, such as Opus or Astra, its own row. A
+The timeline shows each lab on one line, which opens to a row for each line of
+models, such as Opus or Astra. A
 model from a line that is not in `src/server/releases.ts` gets a new row.
 
 ## Stack
