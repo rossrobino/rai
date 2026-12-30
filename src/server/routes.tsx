@@ -110,60 +110,29 @@ function expose(headers: Headers) {
 	headers.set("Access-Control-Allow-Origin", "*");
 }
 
-export const home = Route.get("/", async () => {
-	const { companies } = await getCatalog();
-	return (
-		<Page title="Estimates from prediction markets">
-			<main id="content">
-				<header>
-					<h1>What prediction markets expect</h1>
-					<p>
-						Rai turns market odds into plain estimates: what private companies
-						are worth, and when the next AI models will ship.
-					</p>
-				</header>
-				<section>
-					<h2>Valuations</h2>
-					<CompanyList companies={companies} limit={5} />
-					<p>
-						<valuations.Anchor>
-							All {companies.length} companies
-						</valuations.Anchor>
-					</p>
-				</section>
-				<section>
-					<h2>Next AI releases</h2>
-					<NextReleases />
-				</section>
-				<footer>
-					<p>* Wide bid–ask spread, so the date is less reliable.</p>
-				</footer>
-			</main>
-		</Page>
-	);
-});
+export const home = Route.get("/").use(() => (
+	<Page title="Estimates from prediction markets">
+		<main id="content">
+			<header>
+				<h1>What prediction markets expect</h1>
+				<p>
+					Rai turns market odds into plain estimates: what private companies are
+					worth, and when the next AI models will ship.
+				</p>
+			</header>
+			<ul class="links">
+				<li>
+					<valuations.Anchor>Valuations</valuations.Anchor>
+				</li>
+				<li>
+					<releases.Anchor>Releases</releases.Anchor>
+				</li>
+			</ul>
+		</main>
+	</Page>
+));
 
-async function NextReleases() {
-	const loaded = await loadReleases();
-	if (!loaded) return <p>Release markets are temporarily unavailable.</p>;
-
-	return (
-		<>
-			<div class="list releases flat">
-				<div>
-					{loaded.releases.slice(0, 5).map((release) => (
-						<ReleaseEstimate release={release} />
-					))}
-				</div>
-			</div>
-			<p>
-				<releases.Anchor>All {loaded.releases.length} models</releases.Anchor>
-			</p>
-		</>
-	);
-}
-
-export const valuations = Route.get("/valuations", async () => {
+export const valuations = Route.get("/valuations").use(async () => {
 	const catalog = await getCatalog();
 	return (
 		<Page
@@ -206,17 +175,11 @@ export const valuations = Route.get("/valuations", async () => {
 });
 
 /** The former address of the valuations page. */
-export const dashboard = Route.get("/dashboard", (c) =>
+export const dashboard = Route.get("/dashboard").use((c) =>
 	c.redirect("/valuations", 301),
 );
 
-async function CompanyList({
-	companies,
-	limit,
-}: {
-	companies: Company[];
-	limit?: number;
-}) {
+async function CompanyList({ companies }: { companies: Company[] }) {
 	const rows = await Promise.all(
 		companies.map(async (config) => {
 			const [{ value: board }, previous] = await Promise.all([
@@ -249,7 +212,7 @@ async function CompanyList({
 				<span>1D</span>
 				<span>Value</span>
 			</li>
-			{rows.slice(0, limit).map(({ config, value, change, note }) => (
+			{rows.map(({ config, value, change, note }) => (
 				<li>
 					<company.Anchor params={{ name: config.slug }}>
 						<span>
@@ -265,7 +228,7 @@ async function CompanyList({
 	);
 }
 
-export const releases = Route.get("/releases", () => (
+export const releases = Route.get("/releases").use(() => (
 	<Page
 		title="AI model release dates"
 		description="Expected release dates for the next AI models from Anthropic, OpenAI, Google, SpaceXAI, Meta, and other labs, derived from prediction-market prices."
@@ -518,7 +481,7 @@ function ArchivedCompanyPage({ config }: { config: ArchivedCompany }) {
 		<Page
 			title={`${config.name} valuation history`}
 			description={config.description}
-			head={Render.html(historyScript.tags)}
+			head={Render.raw({ markup: historyScript.tags })}
 		>
 			<main id="content">
 				<header>
@@ -534,7 +497,7 @@ function ArchivedCompanyPage({ config }: { config: ArchivedCompany }) {
 	);
 }
 
-export const company = Route.get("/companies/:name", async (c) => {
+export const company = Route.get("/companies/:name").use(async (c) => {
 	const catalog = await getCatalog();
 	const archived = getArchivedCompany(catalog, c.params.name);
 	if (archived) return <ArchivedCompanyPage config={archived} />;
@@ -591,7 +554,7 @@ export const company = Route.get("/companies/:name", async (c) => {
 		<Page
 			title={`${config.name} valuation`}
 			description={config.description}
-			head={Render.html(historyScript.tags)}
+			head={Render.raw({ markup: historyScript.tags })}
 		>
 			<main id="content">
 				<header>
@@ -608,7 +571,7 @@ export const company = Route.get("/companies/:name", async (c) => {
 	);
 });
 
-export const api = Route.get("/api", (c) => {
+export const api = Route.get("/api").use((c) => {
 	expose(c.res.headers);
 	return c.json({
 		name: "Rai API",
@@ -637,7 +600,7 @@ export const api = Route.get("/api", (c) => {
 	});
 });
 
-export const apiCompanies = Route.get("/api/companies", async (c) => {
+export const apiCompanies = Route.get("/api/companies").use(async (c) => {
 	expose(c.res.headers);
 	const { companies } = await getCatalog();
 	return c.json({
@@ -666,7 +629,7 @@ export const apiCompanies = Route.get("/api/companies", async (c) => {
 	});
 });
 
-export const apiCompany = Route.get("/api/companies/:name", async (c) => {
+export const apiCompany = Route.get("/api/companies/:name").use(async (c) => {
 	expose(c.res.headers);
 	const catalog = await getCatalog();
 	const config = getCompany(catalog, c.params.name);
@@ -729,56 +692,53 @@ export const apiCompany = Route.get("/api/companies/:name", async (c) => {
 
 export const apiCalculation = Route.get(
 	"/api/companies/:name/methods/:method",
-	async (c) => {
-		expose(c.res.headers);
-		const config = getCompany(await getCatalog(), c.params.name);
-		const method = config
-			? getCompanyMethod(config, c.params.method)
-			: undefined;
-		if (!config || !method) {
-			c.res.status = 404;
-			return c.json({ error: "Company method not found." });
-		}
+).use(async (c) => {
+	expose(c.res.headers);
+	const config = getCompany(await getCatalog(), c.params.name);
+	const method = config ? getCompanyMethod(config, c.params.method) : undefined;
+	if (!config || !method) {
+		c.res.status = 404;
+		return c.json({ error: "Company method not found." });
+	}
 
-		try {
-			const loaded = await loadMethod(config, method);
-			return c.json({
-				company: {
-					id: config.id,
-					slug: config.slug,
-					name: config.name,
-					code: config.code,
-				},
-				units,
-				method: {
-					id: method.id,
-					type: method.method,
-					title: methodTitle(loaded.method),
-					provider: method.data.provider,
-					configuration: method,
-				},
-				observation: {
-					fetchedAt: loaded.fetchedAt,
-					value: valuationValue(loaded),
-					calculation: loaded.current,
-				},
-				links: {
-					company: `/api/companies/${config.slug}`,
-					web: `/companies/${config.slug}#${method.id}`,
-					methodology: `/methodology/${method.method}`,
-				},
-			});
-		} catch (error) {
-			c.res.status = 502;
-			return c.json({
-				error:
-					error instanceof Error
-						? error.message
-						: "The market source was unavailable.",
-			});
-		}
-	},
-);
+	try {
+		const loaded = await loadMethod(config, method);
+		return c.json({
+			company: {
+				id: config.id,
+				slug: config.slug,
+				name: config.name,
+				code: config.code,
+			},
+			units,
+			method: {
+				id: method.id,
+				type: method.method,
+				title: methodTitle(loaded.method),
+				provider: method.data.provider,
+				configuration: method,
+			},
+			observation: {
+				fetchedAt: loaded.fetchedAt,
+				value: valuationValue(loaded),
+				calculation: loaded.current,
+			},
+			links: {
+				company: `/api/companies/${config.slug}`,
+				web: `/companies/${config.slug}#${method.id}`,
+				methodology: `/methodology/${method.method}`,
+			},
+		});
+	} catch (error) {
+		c.res.status = 502;
+		return c.json({
+			error:
+				error instanceof Error
+					? error.message
+					: "The market source was unavailable.",
+		});
+	}
+});
 
 async function loadBoard(config: Company) {
 	const results = await Promise.all(
@@ -863,63 +823,62 @@ async function collectValuations() {
 
 export const snapshotValuations = Route.get(
 	"/api/cron/snapshot-valuations",
-	async (c) => {
-		c.res.headers.set("Cache-Control", "private, no-store");
-		const secret = process.env.CRON_SECRET;
-		if (!secret) {
-			return c.json({ error: "CRON_SECRET is not configured." }, 503);
-		}
-		if (c.req.headers.get("authorization") !== `Bearer ${secret}`) {
-			return c.json({ error: "Unauthorized." }, 401);
-		}
+).use(async (c) => {
+	c.res.headers.set("Cache-Control", "private, no-store");
+	const secret = process.env.CRON_SECRET;
+	if (!secret) {
+		return c.json({ error: "CRON_SECRET is not configured." }, 503);
+	}
+	if (c.req.headers.get("authorization") !== `Bearer ${secret}`) {
+		return c.json({ error: "Unauthorized." }, 401);
+	}
 
-		const observedAt = new Date();
-		const [{ observations, failures }, prices] = await Promise.all([
-			collectValuations(),
-			fetchQqq().catch(() => null),
-		]);
-		if (observations.length === 0) {
-			return c.json(
-				{ error: "No company valuations were available for this run." },
-				502,
-			);
-		}
+	const observedAt = new Date();
+	const [{ observations, failures }, prices] = await Promise.all([
+		collectValuations(),
+		fetchQqq().catch(() => null),
+	]);
+	if (observations.length === 0) {
+		return c.json(
+			{ error: "No company valuations were available for this run." },
+			502,
+		);
+	}
 
-		try {
-			const recorded = await recordValuations(
-				observations,
-				failures.length,
-				observedAt,
-			);
-			let benchmark = {
-				symbol: "QQQ",
-				fetched: prices != null,
-				stored: false,
-				inserted: 0,
-			};
-			if (prices) {
-				try {
-					const result = await recordMarketPrices(prices);
-					benchmark = { ...benchmark, stored: true, inserted: result.inserted };
-				} catch {
-					// A benchmark failure must not discard the primary valuation snapshot.
-				}
+	try {
+		const recorded = await recordValuations(
+			observations,
+			failures.length,
+			observedAt,
+		);
+		let benchmark = {
+			symbol: "QQQ",
+			fetched: prices != null,
+			stored: false,
+			inserted: 0,
+		};
+		if (prices) {
+			try {
+				const result = await recordMarketPrices(prices);
+				benchmark = { ...benchmark, stored: true, inserted: result.inserted };
+			} catch {
+				// A benchmark failure must not discard the primary valuation snapshot.
 			}
-			return c.json({
-				success: true,
-				...recorded,
-				companies: observations.length,
-				failures,
-				benchmark,
-			});
-		} catch {
-			return c.json(
-				{ error: "The valuation snapshot could not be stored." },
-				500,
-			);
 		}
-	},
-);
+		return c.json({
+			success: true,
+			...recorded,
+			companies: observations.length,
+			failures,
+			benchmark,
+		});
+	} catch {
+		return c.json(
+			{ error: "The valuation snapshot could not be stored." },
+			500,
+		);
+	}
+});
 
 async function resolveBoard(config: Company) {
 	try {
@@ -1070,9 +1029,9 @@ async function CompanyValuationHistory(props: {
 				>
 					<p>Loading chart…</p>
 				</div>
-				{Render.html(
-					`<script type="application/json">${JSON.stringify(history).replaceAll("<", "\\u003c")}</script>`,
-				)}
+				{Render.raw({
+					markup: `<script type="application/json">${JSON.stringify(history).replaceAll("<", "\\u003c")}</script>`,
+				})}
 			</div>
 			<p class="muted">
 				{history.length} daily {plural(history.length, "observation")} since{" "}
@@ -1535,7 +1494,7 @@ function MethodSources(props: { method: string }) {
 	);
 }
 
-export const methodologies = Route.get("/methodology", () => (
+export const methodologies = Route.get("/methodology").use(() => (
 	<Page
 		title="Valuation methodologies"
 		description="A plain-language directory of Rai’s Polymarket-based company valuation methods and their distinct measurement targets."
@@ -1563,7 +1522,7 @@ export const methodologies = Route.get("/methodology", () => (
 	</Page>
 ));
 
-export const roadmap = Route.get("/roadmap", () => (
+export const roadmap = Route.get("/roadmap").use(() => (
 	<Page
 		title="Public roadmap"
 		description="Rai’s public roadmap for valuation research, broader market coverage, method calibration, and the long-term Rai Stone instrument concept."
@@ -1628,7 +1587,7 @@ function StoneModel() {
 	);
 }
 
-export const health = Route.get("/health", (c) =>
+export const health = Route.get("/health").use((c) =>
 	c.json({
 		status: "ok",
 		framework: "ovr",
@@ -1640,7 +1599,7 @@ export const health = Route.get("/health", (c) =>
  * Lists anything that needs a person, such as a company that lost its market.
  * `.github/workflows/market-status.yml` turns problems into a GitHub issue.
  */
-export const status = Route.get("/api/status", async (c) => {
+export const status = Route.get("/api/status").use(async (c) => {
 	expose(c.res.headers);
 	c.res.headers.set("Cache-Control", "private, no-store");
 	const [catalog, recorded, latest] = await Promise.all([
@@ -1677,7 +1636,7 @@ export const status = Route.get("/api/status", async (c) => {
 	});
 });
 
-export const methodology = Route.get("/methodology/:method", async (c) => {
+export const methodology = Route.get("/methodology/:method").use(async (c) => {
 	const alias = new Map([
 		["polymarket-ipo", "prediction-market-ipo"],
 		[
@@ -1715,7 +1674,7 @@ export const methodology = Route.get("/methodology/:method", async (c) => {
 					</p>
 				</header>
 				<article class="prose">
-					{Render.html(html)}
+					{Render.raw({ markup: html })}
 					<MethodSources method={method.name} />
 				</article>
 			</main>

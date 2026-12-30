@@ -82,7 +82,7 @@ test("Vercel Analytics is bundled for full-page navigation", () => {
 		layout,
 		/import \* as analyticsScript from "client:script\/analytics"/,
 	);
-	assert.match(layout, /Render\.html\(analyticsScript\.tags\)/);
+	assert.match(layout, /Render\.raw\(\{ markup: analyticsScript\.tags \}\)/);
 });
 
 test("same-origin speculation prefetches without executing analytics", () => {
@@ -166,4 +166,10 @@ test("valuation chart inputs use distinct shades and line encodings", () => {
 test("the production database uses libSQL's serverless HTTP driver", () => {
 	assert.match(database, /from "drizzle-orm\/libsql\/http"/);
 	assert.doesNotMatch(database, /from "drizzle-orm\/libsql"/);
+});
+
+test("cached pages do not depend on the Accept header", async () => {
+	const app = await readFile("src/server/+app.tsx", "utf8");
+	assert.match(app, /headers\.delete\("Accept"\)/);
+	assert.match(app, /response\.headers\.delete\("Vary"\)/);
 });

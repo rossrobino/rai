@@ -67,12 +67,12 @@ export function Layout(props: {
 						crossorigin
 					/>
 				))}
-				{Render.html(style.tags)}
-				{Render.html(analyticsScript.tags)}
+				{Render.raw({ markup: style.tags })}
+				{Render.raw({ markup: analyticsScript.tags })}
 				{props.head}
 				<script type="speculationrules">
-					{Render.html(
-						JSON.stringify({
+					{Render.raw({
+						markup: JSON.stringify({
 							prefetch: [
 								{
 									where: {
@@ -90,7 +90,7 @@ export function Layout(props: {
 								},
 							],
 						}),
-					)}
+					})}
 				</script>
 				<title>{title}</title>
 			</head>

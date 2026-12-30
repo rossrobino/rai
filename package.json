@@ -17,23 +17,23 @@
 	"dependencies": {
 		"@fontsource-variable/geist": "^6.0.2",
 		"@fontsource-variable/geist-mono": "^6.0.2",
-		"@libsql/client": "^0.17.4",
-		"@mdit/plugin-katex": "^1.0.2",
-		"@robino/md": "^6.0.1",
+		"@libsql/client": "^0.18.0",
+		"@mdit/plugin-katex": "^1.2.1",
+		"@robino/md": "^8.0.0",
 		"@vercel/analytics": "^2.0.1",
-		"drizzle-orm": "^0.45.2",
+		"drizzle-orm": "^0.45.4",
 		"echarts": "^6.1.0",
-		"katex": "^0.18.1",
-		"ovr": "^6.2.4"
+		"katex": "^0.19.6",
+		"ovr": "^7.1.4"
 	},
 	"devDependencies": {
-		"@domcojs/vercel": "^3.1.4",
-		"domco": "^5.0.3",
-		"dotenv": "^17.4.2",
-		"drizzle-kit": "^0.31.10",
-		"prettier": "^3.0.0",
-		"tsx": "^4.23.1",
-		"typescript": "^7.0.2",
-		"vite": "^8.2.0"
+		"@domcojs/vercel": "^3.2.2",
+		"domco": "^5.2.4",
+		"dotenv": "^18.0.10",
+		"drizzle-kit": "^0.31.11",
+		"prettier": "^3.10.3",
+		"tsx": "^4.23.18",
+		"typescript": "^7.1.2",
+		"vite": "^8.4.6"
 	}
 }

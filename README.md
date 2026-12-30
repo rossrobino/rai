@@ -147,7 +147,7 @@ metadata where numeric valuation data is returned.
 
 ## Routes
 
-- `/` — largest valuations and next AI releases
+- `/` — links to the valuations and releases pages
 - `/valuations` — current estimate for every company
 - `/dashboard` — redirects to `/valuations`
 - `/companies/:name` — derived valuation and company method directory
