@@ -3,6 +3,13 @@ import type {
 	PredictionThresholdMethod,
 } from "@/server/company-schema";
 import type { Outcome, ThresholdObservation } from "@/server/model";
+import {
+	labs,
+	releaseDeadline,
+	releaseName,
+	type ReleaseContract,
+	type ReleaseMarket,
+} from "@/server/releases";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value != null && !Array.isArray(value);
@@ -305,4 +312,76 @@ export async function fetchThresholdMarkets(
 		}),
 	);
 	return thresholds.sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+function parseRelease(event: unknown): ReleaseMarket | null {
+	if (!isRecord(event) || !Array.isArray(event.markets)) return null;
+	const title = optionalText(event.title);
+	const slug = optionalText(event.slug);
+	const tags = Array.isArray(event.tags)
+		? event.tags.map((tag) => (isRecord(tag) ? tag.slug : null))
+		: [];
+	const lab = labs.find((lab) => lab.tags.some((tag) => tags.includes(tag)));
+	// Leaves out other products, benchmark scores, and model-name markets.
+	if (
+		!title ||
+		!slug ||
+		!lab ||
+		!/\bqualifying model must\b/i.test(optionalText(event.description) ?? "")
+	) {
+		return null;
+	}
+
+	const contracts: ReleaseContract[] = [];
+	for (const market of event.markets) {
+		if (!isRecord(market) || market.closed === true) continue;
+		const deadline = releaseDeadline(optionalText(market.question) ?? "");
+		// "Released on" events repeat the claim of a "released by" event.
+		if (!deadline) return null;
+		try {
+			const { bid, ask, rawProbability } = quote(market, title);
+			contracts.push({
+				deadline,
+				rawProbability,
+				bid,
+				ask,
+				volume: number(market.volume),
+			});
+		} catch {
+			// One contract without a usable quote does not hide the others.
+		}
+	}
+
+	return {
+		name: releaseName(title),
+		lab: lab.slug,
+		url: `https://polymarket.com/event/${slug}`,
+		contracts,
+	};
+}
+
+/** Discovers every open "model released by" event for the supported labs. */
+export async function fetchReleaseMarkets() {
+	const events: unknown[] = [];
+	const limit = 100;
+	for (let offset = 0; ; offset += limit) {
+		const url = new URL("https://gamma-api.polymarket.com/events");
+		url.searchParams.set("tag_slug", "ai-releases");
+		url.searchParams.set("closed", "false");
+		url.searchParams.set("limit", String(limit));
+		url.searchParams.set("offset", String(offset));
+		const page = await json(url.toString());
+		if (!Array.isArray(page)) {
+			throw new Error("Polymarket returned invalid release events.");
+		}
+		events.push(...page);
+		if (page.length < limit) break;
+	}
+
+	return {
+		fetchedAt: new Date().toISOString(),
+		markets: events
+			.map(parseRelease)
+			.filter((market): market is ReleaseMarket => market != null),
+	};
 }

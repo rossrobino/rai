@@ -34,9 +34,15 @@ import {
 import { getMethod, methods } from "@/server/methods";
 import {
 	fetchCompanyMarkets,
+	fetchReleaseMarkets,
 	fetchThresholdMarkets,
 } from "@/server/polymarket";
 import { getMethodProviders, getProvider } from "@/server/providers";
+import {
+	estimateRelease,
+	groupReleases,
+	type Release,
+} from "@/server/releases";
 import { roadmapItems, type RoadmapItem } from "@/server/roadmap";
 import {
 	AssumptionList,
@@ -72,6 +78,7 @@ function Navigation() {
 			</home.Anchor>
 			<nav aria-label="Primary navigation">
 				<dashboard.Anchor>Dashboard</dashboard.Anchor>
+				<releases.Anchor>Releases</releases.Anchor>
 				<methodologies.Anchor>Methodology</methodologies.Anchor>
 				<roadmap.Anchor>Roadmap</roadmap.Anchor>
 			</nav>
@@ -334,6 +341,192 @@ function DashboardPage() {
 	);
 }
 
+export const releases = Route.get("/releases", () => (
+	<Page
+		title="AI model release dates"
+		description="Expected release dates for the next AI models from Anthropic, OpenAI, Google, SpaceXAI, Meta, and other labs, derived from prediction-market prices."
+	>
+		<ReleasesPage />
+	</Page>
+));
+
+function ReleasesPage() {
+	return (
+		<main id="content">
+			<section class="shell dashboard-hero">
+				<div class="prose">
+					<Eyebrow>AI model releases</Eyebrow>
+					<h1>When the next models ship</h1>
+					<p>
+						Expected release dates for the major AI labs, derived from
+						Polymarket contracts on whether each model is public by a deadline.
+					</p>
+				</div>
+			</section>
+			<ReleaseBoard />
+			<section class="shell section split" id="release-method">
+				<div class="prose">
+					<Eyebrow>How dates are derived</Eyebrow>
+					<h2>From deadlines to a date</h2>
+				</div>
+				<div class="prose">
+					<p>
+						Each contract prices the chance that a model is public by a
+						deadline. Rai fits those chances so a later deadline is never less
+						likely than an earlier one, then draws a straight line between
+						deadlines, starting from zero today.
+					</p>
+					<p>
+						The expected date is where that line crosses 50%. The likely window
+						runs from 25% to 75%. When the last deadline is still below 50%, Rai
+						shows “After” that deadline instead of guessing beyond the market.
+					</p>
+					<p>
+						A “+” means any model in that line with that version or higher
+						counts. The linked Polymarket rules define what counts as a release.
+						Many of these markets are small, so a single trade can move a date.
+					</p>
+				</div>
+			</section>
+		</main>
+	);
+}
+
+async function ReleaseBoard() {
+	let loaded;
+	try {
+		loaded = await fetchReleaseMarkets();
+	} catch {
+		loaded = null;
+	}
+	const groups = groupReleases(
+		(loaded?.markets ?? [])
+			.map((market) => estimateRelease(market))
+			.filter((release): release is Release => release != null),
+	);
+	if (!loaded || groups.length === 0) {
+		return (
+			<section class="shell dashboard-board">
+				<h2>Release markets are temporarily unavailable</h2>
+				<p>Polymarket did not return any open model release markets.</p>
+			</section>
+		);
+	}
+
+	return (
+		<>
+			<section class="shell dashboard-board">
+				<div class="section-heading">
+					<div>
+						<Eyebrow>Next by lab</Eyebrow>
+						<h2>Earliest expected release</h2>
+					</div>
+					<p>
+						The model from each lab that the market expects first. Updated{" "}
+						{formatDateTime(loaded.fetchedAt)}.
+					</p>
+				</div>
+				<div class="market-board">
+					{groups.map(({ slug, name, next, releases: all }) => (
+						<releases.Anchor class="valuation-card release-card" hash={slug}>
+							<div class="valuation-card-top">
+								<span>{name}</span>
+								<span>
+									{all.length} {plural(all.length, "model")}
+								</span>
+							</div>
+							<p>{next.name}</p>
+							<strong>{releaseDate(next)}</strong>
+							<small>{releaseWindow(next)}</small>
+							{next.contracts.some(wide) ? (
+								<small class="warning">
+									Wide bid–ask spread, less reliable
+								</small>
+							) : null}
+						</releases.Anchor>
+					))}
+				</div>
+			</section>
+
+			{groups.map(({ slug, name, releases: all }) => (
+				<section class="shell release-lab" id={slug}>
+					<h2>{name}</h2>
+					<div class="release-list">
+						{all.map((release) => (
+							<ReleaseEstimate release={release} />
+						))}
+					</div>
+				</section>
+			))}
+		</>
+	);
+}
+
+function releaseDate(release: Release) {
+	return release.median
+		? formatDate(release.median)
+		: `After ${formatDate(release.lastDeadline)}`;
+}
+
+function releaseWindow(release: Release) {
+	if (!release.median || !release.early) {
+		return `${formatProbability(release.lastProbability)} chance by ${formatDate(release.lastDeadline)}`;
+	}
+	return release.late
+		? `Likely ${formatDate(release.early)} – ${formatDate(release.late)}`
+		: `Likely ${formatDate(release.early)} – after ${formatDate(release.lastDeadline)}`;
+}
+
+function ReleaseEstimate({ release }: { release: Release }) {
+	return (
+		<article>
+			<header>
+				<h3>{release.name}</h3>
+				{release.contracts.some(wide) ? (
+					<Caveat label="Wide bid–ask spread" warning>
+						<p>
+							At least one deadline has a bid–ask spread above Rai’s 10
+							percentage-point warning threshold, so this date is less reliable.
+						</p>
+					</Caveat>
+				) : null}
+			</header>
+			<div>
+				<strong>{releaseDate(release)}</strong>
+				<small>{releaseWindow(release)}</small>
+			</div>
+			<div class="distribution">
+				{release.contracts.map((contract) => (
+					<div class="distribution-row">
+						<div class="distribution-label">
+							<strong>By {formatDate(contract.deadline)}</strong>
+							<span>{formatProbability(contract.probability)}</span>
+						</div>
+						<div class="track" aria-hidden="true">
+							<span
+								style={`inline-size:${Math.max(contract.probability * 100, 0.35)}%`}
+							/>
+						</div>
+					</div>
+				))}
+			</div>
+			<footer>
+				<a href={release.url} target="_blank" rel="noreferrer">
+					Polymarket
+				</a>
+				<span>{compactDollars.format(release.volume)} traded</span>
+			</footer>
+		</article>
+	);
+}
+
+const compactDollars = new Intl.NumberFormat("en-US", {
+	style: "currency",
+	currency: "USD",
+	notation: "compact",
+	maximumSignificantDigits: 3,
+});
+
 type LoadedMethod =
 	| {
 			kind: "ipo";
@@ -419,7 +612,7 @@ function formatDifference(value: number, total: number) {
 	return `${difference > 0 ? "+" : ""}${formatProbability(difference)}`;
 }
 
-function wide(quote: Quote) {
+function wide(quote: Pick<Quote, "bid" | "ask">) {
 	return quote.bid != null && quote.ask != null && quote.ask - quote.bid > 0.1;
 }
 

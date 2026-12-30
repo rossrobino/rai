@@ -628,6 +628,100 @@
 		}
 	}
 
+	.release-card {
+		box-shadow: none;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.release-card > p {
+		color: var(--ink-muted);
+		font-size: 0.95rem;
+		margin-block: 2.5rem 0.6rem;
+	}
+
+	.release-card > strong {
+		font-family: var(--font-serif);
+		font-size: clamp(1.9rem, 2.8vw, 2.5rem);
+		font-weight: 400;
+		line-height: 1.1;
+	}
+
+	.release-card > small {
+		color: var(--ink-muted);
+		font-size: 0.75rem;
+		margin-block-start: 0.75rem;
+	}
+
+	.release-card > .warning {
+		color: var(--ink-warning);
+		margin-block-start: 0.25rem;
+	}
+
+	.release-lab {
+		padding-block-end: clamp(3rem, 6vw, 5rem);
+		scroll-margin-block-start: 2rem;
+	}
+
+	.release-lab > h2 {
+		margin-block-end: 1.25rem;
+	}
+
+	.release-list {
+		border-block-start: 1px solid var(--line);
+		border-inline-start: 1px solid var(--line);
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.release-list article {
+		border-block-end: 1px solid var(--line);
+		border-inline-end: 1px solid var(--line);
+		display: flex;
+		flex-direction: column;
+		gap: 1.5rem;
+		min-inline-size: 0;
+		padding: 1.5rem;
+	}
+
+	.release-list article > header {
+		align-items: center;
+		block-size: 1.5rem;
+		display: flex;
+		justify-content: space-between;
+	}
+
+	.release-list h3 {
+		font-size: 0.95rem;
+		font-weight: 700;
+		margin: 0;
+	}
+
+	.release-list article > div > strong {
+		display: block;
+		font-family: var(--font-serif);
+		font-size: 1.75rem;
+		font-weight: 400;
+		line-height: 1.15;
+	}
+
+	.release-list small,
+	.release-list footer {
+		color: var(--muted);
+		font-size: 0.75rem;
+	}
+
+	.release-list footer {
+		border: 0;
+		display: flex;
+		flex-direction: row;
+		inline-size: auto;
+		justify-content: space-between;
+		margin: auto 0 0;
+		min-block-size: 0;
+		padding: 0;
+	}
+
 	.tape {
 		background: var(--accent);
 		color: var(--accent-foreground);
@@ -2875,7 +2969,8 @@
 			grid-template-columns: 1fr;
 		}
 
-		.market-board {
+		.market-board,
+		.release-list {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 
@@ -3051,7 +3146,8 @@
 			grid-template-columns: 1fr;
 		}
 
-		.market-board {
+		.market-board,
+		.release-list {
 			grid-template-columns: 1fr;
 		}
 
@@ -3103,6 +3199,7 @@
 
 		.site-header nav {
 			flex-wrap: wrap;
+			gap: 0.75rem 1rem;
 		}
 
 		.method-navigation {

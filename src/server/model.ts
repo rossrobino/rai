@@ -294,7 +294,8 @@ export function calculate(
 	};
 }
 
-function monotone(values: number[]) {
+/** Fits the closest non-increasing sequence (equal-weight isotonic fit). */
+export function monotone(values: number[]) {
 	const blocks: { start: number; end: number; sum: number; count: number }[] =
 		[];
 

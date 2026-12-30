@@ -28,6 +28,13 @@ With the MVP’s single Polymarket evidence family, each distinct available
 method receives equal total weight. Closely related ladders split one method’s
 allocation rather than gaining extra influence from additional contracts.
 
+Separately, the releases page estimates when each major AI lab will ship its
+next models. It discovers open Polymarket “released by” events through the
+`ai-releases` tag, so new markets appear without configuration. Labs and their
+tags are listed in `src/server/releases.ts`. The expected date is where the
+fitted probability crosses 50%, interpolated linearly between deadlines. Rai
+does not extrapolate past the last deadline.
+
 ## Stack
 
 - OVR routes, server components, schemas, and streaming
@@ -122,6 +129,7 @@ metadata where numeric valuation data is returned.
 - `/api/cron/snapshot-valuations` — authenticated daily history writer
 - `/methodology` — method directory
 - `/methodology/:method` — build-time-rendered methodology document
+- `/releases` — expected AI model release dates by lab
 - `/roadmap` — public research, data-source, and product roadmap
 
 All internal links use OVR route anchors.
