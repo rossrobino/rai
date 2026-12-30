@@ -1,3 +1,4 @@
+import { dangerouslyDeleteByTag, waitUntil } from "@vercel/functions";
 import type { Context, Middleware } from "ovr";
 
 /**
@@ -7,6 +8,9 @@ import type { Context, Middleware } from "ovr";
  */
 const day = 86_400;
 const cacheControl = `public, max-age=0, s-maxage=${day}, stale-while-revalidate=${day}`;
+
+/** How long after a page is sent the CDN has surely stored it. */
+const settle = 2_000;
 
 const incomplete = new WeakSet<Context>();
 
@@ -18,8 +22,7 @@ export function skipCache(c: Context) {
 /**
  * Caches every successful response, unless its route set its own header. Pages
  * stream, so this header is sent before their data has loaded. When some of it
- * then fails, the visitor still gets the whole page, but the response ends as
- * an error, and the CDN only keeps a response that finished.
+ * then fails, the page is deleted from the CDN once it has been stored.
  */
 export const cache: Middleware = async (c, next) => {
 	await next();
@@ -32,20 +35,17 @@ export const cache: Middleware = async (c, next) => {
 		return;
 	}
 
+	const tag = encodeURIComponent(c.url.pathname);
 	c.res.headers.set("Cache-Control", cacheControl);
+	c.res.headers.set("Vercel-Cache-Tag", tag);
 	if (!(c.res.body instanceof ReadableStream)) return;
 
-	const reader = (c.res.body as ReadableStream<Uint8Array>).getReader();
-	c.res.body = new ReadableStream<Uint8Array>({
-		async pull(controller) {
-			const { done, value } = await reader.read();
-			if (!done) controller.enqueue(value);
-			else if (incomplete.has(c)) {
-				// Bun drops what it has not sent yet when a stream fails.
-				await Bun.sleep(0);
-				controller.error(new Error(`Not cached: ${c.url.pathname}`));
-			} else controller.close();
-		},
-		cancel: (reason) => reader.cancel(reason),
-	});
+	c.res.body = (c.res.body as ReadableStream<Uint8Array>).pipeThrough(
+		new TransformStream({
+			flush() {
+				if (!incomplete.has(c)) return;
+				waitUntil(Bun.sleep(settle).then(() => dangerouslyDeleteByTag(tag)));
+			},
+		}),
+	);
 };

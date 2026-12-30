@@ -11,7 +11,7 @@ export const probe = Route.get("/probe/:kind/:wait/:id").use((c) => (
 			<main>
 				<p>start {crypto.randomUUID()}</p>
 				<Late wait={Number(c.params.wait)} fail={c.params.kind === "fail"} />
-				<p>end bun {Bun.version}</p>
+				<p>end bun {Bun.version} purge {typeof (globalThis as any)[Symbol.for("@vercel/request-context")]?.get?.()?.purge} wait {typeof (globalThis as any)[Symbol.for("@vercel/request-context")]?.get?.()?.waitUntil}</p>
 			</main>
 		</body>
 	</html>
