@@ -224,12 +224,6 @@
 		}
 	}
 
-	.links {
-		display: grid;
-		gap: var(--size-2);
-		justify-items: start;
-	}
-
 	.methods {
 		display: grid;
 		gap: var(--size-2);

@@ -168,17 +168,25 @@ export const home = Route.get("/").use(() => (
 		<main id="content">
 			<header>
 				<h1>What prediction markets expect</h1>
-				<p>
-					Rai turns market odds into plain estimates: what private companies are
-					worth, and when the next AI models will ship.
-				</p>
+				<p>Rai turns market odds into plain estimates.</p>
 			</header>
-			<ul class="links">
+			<ul class="list methods">
 				<li>
-					<valuations.Anchor>Valuations</valuations.Anchor>
+					<valuations.Anchor>
+						Private-company valuations
+						<small>
+							What companies like OpenAI and Stripe may be worth today
+						</small>
+					</valuations.Anchor>
 				</li>
 				<li>
-					<releases.Anchor>Releases</releases.Anchor>
+					<releases.Anchor>
+						AI model releases
+						<small>
+							When the next models from OpenAI, Anthropic, Google, and other
+							labs may ship
+						</small>
+					</releases.Anchor>
 				</li>
 			</ul>
 		</main>
