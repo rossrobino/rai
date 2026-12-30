@@ -34,8 +34,20 @@
 		font-size: var(--font-size-2);
 		line-height: var(--line-height-3);
 		margin-inline: auto;
-		max-inline-size: 42rem;
+		grid-template-columns: minmax(0, 1fr);
+		max-inline-size: 81rem;
 		padding: var(--size-5);
+
+		/* Text is centered under the header. A wide page lines up with it. */
+		> :is(main, footer) {
+			inline-size: 100%;
+			justify-self: center;
+			max-inline-size: 39rem;
+		}
+
+		> :is(.wide, .wide ~ footer) {
+			max-inline-size: none;
+		}
 
 		> header {
 			align-items: center;
@@ -115,7 +127,8 @@
 			gap: var(--size-2);
 		}
 
-		> section:not(.list) {
+		> section:not(.list),
+		> .view > section:not(.list) {
 			display: grid;
 			gap: var(--size-3);
 			grid-template-columns: minmax(0, 1fr);
@@ -348,12 +361,12 @@
 		gap: var(--size-4);
 		justify-content: space-between;
 
-		[role="group"] {
+		:is([role="group"], [role="radiogroup"]) {
 			display: flex;
 			gap: var(--size-3);
 		}
 
-		button {
+		:is(button, label) {
 			background: none;
 			block-size: auto;
 			color: var(--muted);
@@ -361,11 +374,67 @@
 			font-size: var(--font-size-1);
 			padding: var(--size-1) 0;
 
-			&[aria-pressed="true"] {
+			&:is([aria-pressed="true"], :has(:checked)) {
 				color: var(--foreground);
 				text-decoration: underline;
 				text-underline-offset: 4px;
 			}
+		}
+	}
+
+	/* One of two views of the same page, chosen in its toolbar. */
+	.view {
+		display: grid;
+		gap: var(--size-6);
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.toolbar + .view {
+		margin-block-start: calc(var(--size-3) * -1);
+	}
+
+	/* Dated releases beside those without a date, where there is room. */
+	.columns {
+		display: grid;
+		gap: var(--size-6) var(--size-8);
+
+		> div {
+			align-content: start;
+			display: grid;
+			gap: var(--size-6);
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		@media (min-width: 62rem) {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	main:has([value="chart"]:checked) > #list,
+	main:has([value="list"]:checked) > #chart {
+		display: none;
+	}
+
+	.toolbar label {
+		font-weight: 400;
+		position: relative;
+
+		&:has(:focus-visible) {
+			outline: 2px solid var(--muted);
+			outline-offset: 2px;
+		}
+
+		input {
+			appearance: none;
+			block-size: 100%;
+			border: 0;
+			cursor: pointer;
+			inline-size: 100%;
+			inset: 0;
+			margin: 0;
+			opacity: 0;
+			padding: 0;
+			position: absolute;
 		}
 	}
 
@@ -494,13 +563,11 @@
 		}
 	}
 
-	/* Wider than the column of text, and scrolls sideways where it has to. */
+	/* Scrolls sideways where a year and a half does not fit. */
 	.timeline {
-		--width: min(100vw - 4rem, 78rem);
-
 		font-size: var(--font-size-1);
-		inline-size: var(--width);
-		margin: 0 0 0 calc((100% - var(--width)) / 2);
+		margin: 0;
+		min-inline-size: 0;
 
 		.scroller {
 			overflow-x: auto;
@@ -629,8 +696,7 @@
 
 		figcaption {
 			color: var(--muted);
-			margin: var(--size-3) auto 0;
-			max-inline-size: 39rem;
+			margin-block-start: var(--size-3);
 		}
 	}
 
@@ -691,10 +757,6 @@
 		.toolbar p {
 			font-size: var(--font-size-1);
 			white-space: nowrap;
-		}
-
-		.timeline {
-			--width: calc(100vw - 2 * var(--size-4));
 		}
 
 		body > header {

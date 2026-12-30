@@ -265,10 +265,32 @@ function TimelineRow({ lab, row }: { lab: string; row: Row }) {
 	);
 }
 
-/** Starts a timeline that has to scroll at today instead of a year ago. */
-function ScrollToToday({ today }: { today: number }) {
+/**
+ * Starts the timeline at today instead of a year ago, and keeps each label
+ * inside the part that is in view.
+ */
+const script = `{
+	const view = document.currentScript.previousElementSibling;
+	view.scrollLeft = view.scrollWidth * TODAY - view.clientWidth * 0.55;
+	const align = ({ target }) => {
+		const dot = target.closest(".target");
+		if (!dot) return;
+		const half = dot.firstElementChild.offsetWidth / 2;
+		const box = view.getBoundingClientRect();
+		const names = view.querySelector("summary > span").offsetWidth;
+		const { left, width } = dot.getBoundingClientRect();
+		const x = left + width / 2 - box.left;
+		const end = x + half > view.clientWidth;
+		dot.classList.toggle("end", end);
+		dot.classList.toggle("start", !end && x - half < names);
+	};
+	view.addEventListener("pointerover", align);
+	view.addEventListener("focusin", align);
+}`;
+
+function TimelineScript({ today }: { today: number }) {
 	return Render.raw({
-		markup: `<script>{const e=document.currentScript.previousElementSibling;e.scrollLeft=e.scrollWidth*${(today / 100).toFixed(3)}-e.clientWidth*.55}</script>`,
+		markup: `<script>${script.replace("TODAY", (today / 100).toFixed(3))}</script>`,
 		markdown: "",
 	});
 }
@@ -347,7 +369,7 @@ export function Timeline(props: {
 					</div>
 				</div>
 			</div>
-			<ScrollToToday today={today} />
+			<TimelineScript today={today} />
 			<figcaption>
 				Filled dots are past releases and open dots are expected dates. Open a
 				lab to see each line of models, with a line from a 25% to a 75% chance.

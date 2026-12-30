@@ -428,17 +428,22 @@ export const releases = Route.get("/releases").use((c) => {
 			title="AI model release dates"
 			description="Expected release dates for the next AI models from Anthropic, OpenAI, Google, SpaceXAI, Meta, and other labs, derived from prediction-market prices."
 		>
-			<main id="content">
+			<main id="content" class="wide">
 				<header>
 					<h1>AI model releases</h1>
 					<p>
 						When the next models may ship, estimated from prediction-market
-						prices. Open a model for its odds.
+						prices.
 					</p>
 				</header>
-				<ReleaseTimeline upcoming={upcoming} past={past} />
-				<ReleaseList load={upcoming} />
-				<PastReleases load={past} />
+				<ReleaseViews />
+				<div class="view" id="chart">
+					<ReleaseTimeline upcoming={upcoming} past={past} />
+				</div>
+				<div class="view" id="list">
+					<ReleaseList load={upcoming} />
+					<PastReleases load={past} />
+				</div>
 				<footer>
 					<p>
 						The date is when the market’s odds of a release reach 50%.{" "}
@@ -457,6 +462,18 @@ export const releases = Route.get("/releases").use((c) => {
 		</Page>
 	);
 });
+
+/** Switches between the chart and the list. Agents get both, one after another. */
+function ReleaseViews() {
+	const views = ["Chart", "List"].map(
+		(name, i) =>
+			`<label><input type="radio" name="view" value="${name.toLowerCase()}"${i === 0 ? " checked" : ""}>${name}</label>`,
+	);
+	return Render.raw({
+		markup: `<div class="toolbar"><div role="radiogroup" aria-label="View">${views.join("")}</div></div>`,
+		markdown: "",
+	});
+}
 
 /** Loads every open release estimate in chronological order. */
 async function loadReleases() {
@@ -567,17 +584,32 @@ async function ReleaseList(
 
 	return (
 		<>
-			{[...Map.groupBy(loaded.releases, releaseMonth)].map(([month, all]) => (
-				<section class="list releases">
-					<h2>{month}</h2>
+			<div class="columns">
+				{[true, false].map((dated) => (
 					<div>
-						{all.map((release) => (
-							<ReleaseEstimate release={release} />
+						{[
+							...Map.groupBy(
+								loaded.releases.filter(
+									({ median }) => (median != null) === dated,
+								),
+								releaseMonth,
+							),
+						].map(([month, all]) => (
+							<section class="list releases">
+								<h2>{month}</h2>
+								<div>
+									{all.map((release) => (
+										<ReleaseEstimate release={release} />
+									))}
+								</div>
+							</section>
 						))}
 					</div>
-				</section>
-			))}
-			<p class="muted">Updated {formatDateTime(loaded.fetchedAt)}.</p>
+				))}
+			</div>
+			<p class="muted">
+				Open a model for its odds. Updated {formatDateTime(loaded.fetchedAt)}.
+			</p>
 		</>
 	);
 }
