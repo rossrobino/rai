@@ -1,4 +1,3 @@
-@import "katex/dist/katex.min.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "./uico.css";
@@ -23,6 +22,11 @@
 }
 
 @layer components {
+	/* Keeps every page the same width, whether or not it is long enough to scroll. */
+	html {
+		scrollbar-gutter: stable;
+	}
+
 	body {
 		display: grid;
 		gap: var(--size-7);

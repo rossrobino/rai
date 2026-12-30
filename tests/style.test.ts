@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "bun:test";
 
 const read = (path: string) =>
 	readFile(new URL(`../src/${path}`, import.meta.url), "utf8");
@@ -62,8 +62,8 @@ test("numeric text uses tabular figures throughout the document", () => {
 
 test("every page gets shared Open Graph and Twitter card metadata", () => {
 	for (const pattern of [
-		/import og from "@\/assets\/rai-og\.png\?no-inline";/,
-		/new URL\(og, "https:\/\/rai\.robino\.dev"\)\.href/,
+		/import ogFile from "@\/assets\/rai-og\.png";/,
+		/new URL\(client\.url\(ogFile\), origin\)\.href/,
 		/property="og:title" content=\{title\}/,
 		/property="og:description" content=\{description\}/,
 		/property="og:image" content=\{image\}/,

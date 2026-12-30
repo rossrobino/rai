@@ -1,22 +1,48 @@
-import * as analyticsScript from "client:script/analytics";
-import * as style from "client:style";
+import { client } from "crumpet";
 import { Render, type JSX } from "ovr";
-import mono from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?no-inline";
-import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?no-inline";
-import mark from "@/assets/rai-mark.svg?no-inline";
-import og from "@/assets/rai-og.png?no-inline";
+import mono from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2";
+import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2";
+import markFile from "@/assets/rai-mark.svg";
+import ogFile from "@/assets/rai-og.png";
+
+export const mark = client.url(markFile);
+
+/** The address of the site, for links that must be absolute. */
+const origin = "https://rai.robino.dev";
+
+/** Preloads fonts the first screen uses, at the stylesheet's addresses. */
+export function Fonts({ files }: { files: string[] }) {
+	return files.map((file) => (
+		<link
+			rel="preload"
+			href={client.url(file)}
+			as="font"
+			type="font/woff2"
+			crossorigin="anonymous"
+		/>
+	));
+}
+
+/**
+ * The document around every page. It holds nothing that has to be waited for,
+ * so its head is sent at once, and the browser loads styles, fonts, and scripts
+ * while the page's data is still loading.
+ */
 export function Layout(props: {
 	title: string;
 	description?: string;
 	navigation: JSX.Element;
-	head?: JSX.Element;
+	/** Fonts this page needs besides the two every page uses. */
+	fonts?: string[];
+	/** Client entry points this page needs besides the shared ones. */
+	entries?: string[];
 	children?: JSX.Element;
 }) {
 	const title = `${props.title} · Rai`;
 	const description =
 		props.description ??
 		"Rai turns prediction-market odds into estimates: what private companies are worth, and when the next AI models will ship.";
-	const image = new URL(og, "https://rai.robino.dev").href;
+	const image = new URL(client.url(ogFile), origin).href;
 
 	return (
 		<html lang="en">
@@ -58,18 +84,15 @@ export function Layout(props: {
 					content="Rai — estimates from prediction markets"
 				/>
 				<link rel="icon" href={mark} type="image/svg+xml" />
-				{[sans, mono].map((font) => (
-					<link
-						rel="preload"
-						href={font}
-						as="font"
-						type="font/woff2"
-						crossorigin
-					/>
-				))}
-				{Render.raw({ markup: style.tags })}
-				{Render.raw({ markup: analyticsScript.tags })}
-				{props.head}
+				{/* before the scripts, which would compete with them */}
+				<Fonts files={[sans, mono, ...(props.fonts ?? [])]} />
+				{Render.raw({
+					markup: client.head(
+						"src/client/+style.css",
+						"src/client/analytics/+script.ts",
+						...(props.entries ?? []),
+					),
+				})}
 				<script type="speculationrules">
 					{Render.raw({
 						markup: JSON.stringify({
@@ -110,8 +133,6 @@ export function Layout(props: {
 		</html>
 	);
 }
-
-export { mark };
 
 /** A plain list of labels and values. */
 export function Facts({ rows }: { rows: [string, string][] }) {

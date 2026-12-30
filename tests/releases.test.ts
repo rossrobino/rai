@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { mock, spyOn, test } from "bun:test";
 import { fetchReleaseMarkets } from "../src/server/polymarket";
 import {
 	compareReleases,
@@ -102,7 +102,7 @@ test("releases are listed in chronological order, undated ones last", () => {
 	]);
 });
 
-test("only dated model release events from known labs are kept", async (t) => {
+test("only dated model release events from known labs are kept", async () => {
 	const event = (value: object) => ({
 		title: "Next Fable Model (5.3+) released by...?",
 		slug: "fable",
@@ -126,16 +126,16 @@ test("only dated model release events from known labs are kept", async (t) => {
 		],
 		...value,
 	});
-	t.mock.method(globalThis, "fetch", async () =>
+	spyOn(globalThis, "fetch").mockImplementation((async () =>
 		Response.json([
 			event({}),
 			event({ description: "A qualifying feature must launch." }),
 			event({ tags: [{ slug: "unknown-lab" }] }),
 			event({ markets: [{ question: "January 1?", lastTradePrice: 0.1 }] }),
-		]),
-	);
+		])) as unknown as typeof fetch);
 
 	const { markets } = await fetchReleaseMarkets();
+	mock.restore();
 	assert.deepEqual(markets, [
 		{
 			name: "Fable 5.3+",

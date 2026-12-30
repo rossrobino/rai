@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { afterEach, mock, spyOn, test } from "bun:test";
 
 const now = new Date("2027-01-10T12:00:00Z");
 const deadline = "2027-12-31";
@@ -10,8 +10,16 @@ function load(): Promise<typeof import("../src/server/polymarket")> {
 	return import(`../src/server/polymarket?copy=${copy++}`);
 }
 
-function serve(t: test.TestContext, tags: Record<string, unknown[]>) {
-	return t.mock.method(globalThis, "fetch", async (input: string) =>
+afterEach(() => mock.restore());
+
+function stub(respond: (input: string) => Promise<Response>) {
+	return spyOn(globalThis, "fetch").mockImplementation(
+		respond as unknown as typeof fetch,
+	);
+}
+
+function serve(tags: Record<string, unknown[]>) {
+	return stub(async (input) =>
 		Response.json(
 			tags[new URL(input).searchParams.get("tag_slug") ?? ""] ?? [],
 		),
@@ -52,23 +60,23 @@ const ladder = (name: string, values = {}) => ({
 	...values,
 });
 
-test("a failed Polymarket request is tried once more, and no more than that", async (t) => {
+test("a failed Polymarket request is tried once more, and no more than that", async () => {
 	const statuses = [503, 200, 503, 503];
-	const mock = t.mock.method(globalThis, "fetch", async () =>
+	const fetched = stub(async () =>
 		statuses.shift() === 200
 			? Response.json([])
 			: new Response(null, { status: 503 }),
 	);
 
 	await (await load()).fetchReleaseMarkets();
-	assert.equal(mock.mock.callCount(), 2);
+	assert.equal(fetched.mock.calls.length, 2);
 
 	await assert.rejects((await load()).fetchReleaseMarkets(), /HTTP 503/);
-	assert.equal(mock.mock.callCount(), 4);
+	assert.equal(fetched.mock.calls.length, 4);
 });
 
-test("companies are discovered from their open markets", async (t) => {
-	serve(t, {
+test("companies are discovered from their open markets", async () => {
+	serve({
 		privates: [
 			targets("OpenAI's"),
 			targets("OpenAI’s", "June 30, 2027"),
@@ -104,12 +112,12 @@ test("companies are discovered from their open markets", async (t) => {
 	assert.deepEqual(result.unrecognized, []);
 });
 
-test("companies with a confirmed IPO are reported as listed", async (t) => {
+test("companies with a confirmed IPO are reported as listed", async () => {
 	const closed = (yes: number) => ({
 		closed: true,
 		outcomePrices: JSON.stringify([String(yes), String(1 - yes)]),
 	});
-	serve(t, {
+	serve({
 		ipos: [
 			{
 				title: "Which companies IPO before 2028?",
@@ -130,9 +138,9 @@ test("companies with a confirmed IPO are reported as listed", async (t) => {
 	);
 });
 
-test("markets that change format are reported instead of guessed", async (t) => {
+test("markets that change format are reported instead of guessed", async () => {
 	const event = targets("Stripe's");
-	serve(t, {
+	serve({
 		privates: [
 			{ ...event, title: "How high will Stripe's valuation hit?" },
 			{ ...event, description: "Resolves on press reports in 2027." },
@@ -147,8 +155,8 @@ test("markets that change format are reported instead of guessed", async (t) => 
 	assert.equal(result.unrecognized.length, 4);
 });
 
-test("open targets are read in both directions", async (t) => {
-	serve(t, {
+test("open targets are read in both directions", async () => {
+	serve({
 		privates: [
 			targets("OpenAI's", undefined, {
 				markets: [
@@ -182,8 +190,8 @@ test("open targets are read in both directions", async (t) => {
 	);
 });
 
-test("an IPO ladder is ordered and its open brackets get a value", async (t) => {
-	serve(t, { ipos: [ladder("OpenAI")] });
+test("an IPO ladder is ordered and its open brackets get a value", async () => {
+	serve({ ipos: [ladder("OpenAI")] });
 	const { discoverCompanies, fetchLadder } = await load();
 	const source = (await discoverCompanies(now)).companies[0]?.ladder;
 	assert.ok(source);

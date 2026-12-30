@@ -4,15 +4,18 @@
 	"version": "0.0.0",
 	"license": "MIT",
 	"type": "module",
+	"engines": {
+		"bun": ">=1.4.4"
+	},
 	"scripts": {
-		"dev": "vite",
+		"dev": "bun --watch build.ts",
 		"check": "tsc",
-		"build": "vite build",
+		"build": "bun build.ts",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
-		"preview": "vite preview",
 		"format": "prettier --write .",
-		"test": "node --import tsx --test tests/*.test.ts"
+		"test": "bun test",
+		"start": "bun dist/server/app.js"
 	},
 	"dependencies": {
 		"@fontsource-variable/geist": "^6.0.2",
@@ -27,13 +30,10 @@
 		"ovr": "^7.1.4"
 	},
 	"devDependencies": {
-		"@domcojs/vercel": "^3.2.2",
-		"domco": "^5.2.4",
-		"dotenv": "^18.0.10",
+		"@types/bun": "^1.4.4",
+		"crumpet": "^0.3.0",
 		"drizzle-kit": "^0.31.11",
 		"prettier": "^3.10.3",
-		"tsx": "^4.23.18",
-		"typescript": "^7.1.2",
-		"vite": "^8.4.6"
+		"typescript": "^7.1.2"
 	}
 }

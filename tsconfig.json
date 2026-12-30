@@ -13,6 +13,7 @@
 		"noEmit": true,
 		"allowJs": true,
 		"checkJs": true,
+		"types": ["bun"],
 		"jsx": "react-jsx",
 		"jsxImportSource": "ovr",
 		"noUnusedLocals": true,

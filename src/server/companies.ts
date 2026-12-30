@@ -220,17 +220,23 @@ export function buildCatalog(
 	return { companies, archived };
 }
 
-/** Finds the companies Rai covers today and anything that needs attention. */
+/**
+ * Finds the companies Rai covers today and anything that needs attention.
+ * `incomplete` is set when a source could not be read this time.
+ */
 export async function getCatalog(now = new Date()) {
 	const problems: string[] = [];
+	let incomplete = false;
 	const [found, recorded] = await Promise.all([
 		discoverCompanies(now).catch(() => {
+			incomplete = true;
 			problems.push(
 				"Polymarket’s list of valuation markets could not be read.",
 			);
 			return { companies: [], listed: new Set<string>(), unrecognized: [] };
 		}),
 		getRecordedCompanies().catch(() => {
+			incomplete = true;
 			problems.push("The recorded valuation history could not be read.");
 			return [];
 		}),
@@ -241,11 +247,10 @@ export async function getCatalog(now = new Date()) {
 		),
 	);
 	const catalog = buildCatalog(found, recorded, now);
-	// An empty page would be cached for a day, so an error is better.
 	if (catalog.companies.length === 0) {
 		throw new Error("No companies are available.");
 	}
-	return { ...catalog, problems };
+	return { ...catalog, problems, incomplete };
 }
 
 export type Catalog = Awaited<ReturnType<typeof getCatalog>>;

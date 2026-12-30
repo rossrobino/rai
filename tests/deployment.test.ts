@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "bun:test";
 
-const config = await readFile(
-	new URL("../vite.config.ts", import.meta.url),
-	"utf8",
-);
+const config = await readFile(new URL("../build.ts", import.meta.url), "utf8");
 const routes = await readFile(
 	new URL("../src/server/routes.tsx", import.meta.url),
 	"utf8",
@@ -39,30 +36,29 @@ const pkg = JSON.parse(
 );
 
 test("the Vercel output registers one daily valuation snapshot", () => {
-	assert.match(config, /expiration:\s*86400/);
 	assert.match(
 		config,
 		/\{ path: "\/api\/cron\/snapshot-valuations", schedule: "0 12 \* \* \*" \}/,
 	);
+	assert.match(config, /maxDuration: 60/);
+	assert.doesNotMatch(config, /isr/);
 });
 
-test("the snapshot job runs in a function without ISR", () => {
-	assert.match(config, /new URL\("cron\.func", functions\)/);
-	assert.match(
-		config,
-		/output\.routes\.unshift\(\s*\{\s*src: "\^\/api\/cron\/\(\.\*\)\$",\s*dest: "\/cron\?__pathname=api\/cron\/\$1"/,
-	);
-});
-
-test("the status check is not cached and opens an issue", async () => {
+test("the status check opens an issue", async () => {
 	const workflow = await readFile(
 		new URL("../.github/workflows/market-status.yml", import.meta.url),
 		"utf8",
 	);
 
-	assert.match(config, /src: "\^\/api\/status\$"/);
 	assert.match(workflow, /https:\/\/rai\.robino\.dev\/api\/status/);
 	assert.match(workflow, /issues: write/);
+});
+
+test("the site runs on the Bun release it is built with", async () => {
+	const vercel = JSON.parse(
+		await readFile(new URL("../vercel.json", import.meta.url), "utf8"),
+	);
+	assert.equal(vercel.bunVersion, "1.4.x");
 });
 
 test("the daily snapshot job also stores QQQ history", () => {
@@ -78,11 +74,7 @@ test("Vercel Analytics is bundled for full-page navigation", () => {
 	assert.equal(typeof pkg.dependencies["@vercel/analytics"], "string");
 	assert.match(analytics, /import \{ inject \} from "@vercel\/analytics"/);
 	assert.match(analytics, /inject\(\)/);
-	assert.match(
-		layout,
-		/import \* as analyticsScript from "client:script\/analytics"/,
-	);
-	assert.match(layout, /Render\.raw\(\{ markup: analyticsScript\.tags \}\)/);
+	assert.match(layout, /"src\/client\/analytics\/\+script\.ts"/);
 });
 
 test("same-origin speculation prefetches without executing analytics", () => {
@@ -99,10 +91,12 @@ test("the snapshot endpoint requires Vercel's bearer secret", () => {
 	assert.match(routes, /"Cache-Control", "private, no-store"/);
 });
 
-test("ECharts is loaded only when historical data is rendered", () => {
-	assert.match(loader, /if \(elements\.length > 0\)/);
-	assert.match(loader, /import\("\.\/chart"\)/);
-	assert.doesNotMatch(loader, /from "echarts/);
+test("only pages with a chart load ECharts, and only documents load math styles", () => {
+	assert.match(loader, /import \{ render \} from "\.\/chart"/);
+	assert.equal(routes.match(/entries=\{\[historyEntry\]\}/g)?.length, 2);
+	assert.equal(routes.match(/entries=\{\[mathEntry\]\}/g)?.length, 1);
+	assert.doesNotMatch(layout, /historyEntry|client\/history/);
+	assert.doesNotMatch(layout, /math\.css/);
 });
 
 test("valuation chart hover does not hide unrelated series", () => {
@@ -168,15 +162,9 @@ test("the production database uses libSQL's serverless HTTP driver", () => {
 	assert.doesNotMatch(database, /from "drizzle-orm\/libsql"/);
 });
 
-test("cached pages do not depend on the Accept header", async () => {
-	const app = await readFile("src/server/+app.tsx", "utf8");
-	assert.match(app, /headers\.delete\("Accept"\)/);
-	assert.match(app, /response\.headers\.delete\("Vary"\)/);
-});
-
 test("errors and unknown addresses are answered around every route", async () => {
 	const app = await readFile("src/server/+app.tsx", "utf8");
-	assert.match(app, /app\.use\(errors, notFound, pages\)/);
+	assert.match(app, /app\.use\(cache, errors, notFound, pages\)/);
 	assert.match(routes, /c\.json\(\{ error: "Not found\." \}, 404\)/);
 	assert.match(routes, /c\.json\(\{ error: "Something went wrong\." \}, 500\)/);
 });

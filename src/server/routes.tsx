@@ -1,5 +1,5 @@
-import { Render, Route, type JSX, type Middleware } from "ovr";
-import * as historyScript from "client:script/history";
+import { Render, Route, type Context, type JSX, type Middleware } from "ovr";
+import { skipCache } from "@/server/cache";
 import {
 	getArchivedCompany,
 	getCatalog,
@@ -7,6 +7,7 @@ import {
 	getCompanyMethod,
 	graceDays,
 	type ArchivedCompany,
+	type Catalog,
 	type Company,
 	type CompanyMethod,
 	type IpoMethod,
@@ -83,10 +84,24 @@ function Navigation() {
 function Page(props: {
 	title: string;
 	description?: string;
-	head?: JSX.Element;
+	fonts?: string[];
+	entries?: string[];
 	children?: JSX.Element;
 }) {
 	return <Layout {...props} navigation={<Navigation />} />;
+}
+
+/** Draws the history chart. */
+const historyEntry = "src/client/history/+script.ts";
+
+/** Styles formulas. */
+const mathEntry = "src/client/math.css";
+
+/** Loads the catalog, and keeps the response out of the cache if a source failed. */
+async function loadCatalog(c: Context) {
+	const catalog = await getCatalog();
+	if (catalog.incomplete) skipCache(c);
+	return catalog;
 }
 
 function plural(count: number, singular: string, multiple = `${singular}s`) {
@@ -193,8 +208,13 @@ export const home = Route.get("/").use(() => (
 	</Page>
 ));
 
-export const valuations = Route.get("/valuations").use(async () => {
-	const catalog = await getCatalog();
+export const valuations = Route.get("/valuations").use((c) => {
+	// Not awaited, so the page starts to arrive while the markets load.
+	const catalog = loadCatalog(c).catch((error) => {
+		console.error(error);
+		skipCache(c);
+		return null;
+	});
 	return (
 		<Page
 			title="Private-company valuations from market data"
@@ -208,27 +228,13 @@ export const valuations = Route.get("/valuations").use(async () => {
 						prediction-market prices.
 					</p>
 				</header>
-				<CompanyList companies={catalog.companies} />
+				<CompanyList catalog={catalog} />
 				<footer>
 					<p>
 						1D compares each estimate with the last snapshot from an earlier
 						day. Companies come and go as their markets open and close.
 					</p>
-					{catalog.archived.length > 0 ? (
-						<p>
-							No longer estimated:{" "}
-							{catalog.archived.map((config, i) => (
-								<>
-									{i > 0 ? ", " : ""}
-									<company.Anchor params={{ name: config.slug }}>
-										{config.name}
-									</company.Anchor>{" "}
-									({config.reason.toLocaleLowerCase("en-US")})
-								</>
-							))}
-							.
-						</p>
-					) : null}
+					<ArchivedCompanies catalog={catalog} />
 				</footer>
 			</main>
 		</Page>
@@ -240,12 +246,39 @@ export const dashboard = Route.get("/dashboard").use((c) =>
 	c.redirect("/valuations", 301),
 );
 
-async function CompanyList({ companies }: { companies: Company[] }) {
+async function ArchivedCompanies(props: { catalog: Promise<Catalog | null> }) {
+	const archived = (await props.catalog)?.archived ?? [];
+	if (archived.length === 0) return null;
+
+	return (
+		<p>
+			No longer estimated:{" "}
+			{archived.map((config, i) => (
+				<>
+					{i > 0 ? ", " : ""}
+					<company.Anchor params={{ name: config.slug }}>
+						{config.name}
+					</company.Anchor>{" "}
+					({config.reason.toLocaleLowerCase("en-US")})
+				</>
+			))}
+			.
+		</p>
+	);
+}
+
+async function CompanyList(
+	props: { catalog: Promise<Catalog | null> },
+	c: Context,
+) {
+	const catalog = await props.catalog;
+	if (!catalog) return <p>Valuations are temporarily unavailable.</p>;
+
 	const rows = await Promise.all(
-		companies.map(async (config) => {
+		catalog.companies.map(async (config) => {
 			const [{ value: board }, previous] = await Promise.all([
 				resolveBoard(config),
-				getPreviousValuation(config.id).catch(() => undefined),
+				loadPrevious(config.id, c),
 			]);
 			return {
 				config,
@@ -334,9 +367,12 @@ async function loadReleases() {
 		: null;
 }
 
-async function ReleaseList() {
+async function ReleaseList(_props: object, c: Context) {
 	const loaded = await loadReleases();
-	if (!loaded) return <p>Release markets are temporarily unavailable.</p>;
+	if (!loaded) {
+		skipCache(c);
+		return <p>Release markets are temporarily unavailable.</p>;
+	}
 
 	return (
 		<>
@@ -537,12 +573,16 @@ async function loadMethod(
 	};
 }
 
-function ArchivedCompanyPage({ config }: { config: ArchivedCompany }) {
+function ArchivedCompanyPage(props: {
+	config: ArchivedCompany;
+	history: History;
+}) {
+	const { config, history } = props;
 	return (
 		<Page
 			title={`${config.name} valuation history`}
 			description={config.description}
-			head={Render.raw({ markup: historyScript.tags })}
+			entries={[historyEntry]}
 		>
 			<main id="content">
 				<header>
@@ -552,16 +592,22 @@ function ArchivedCompanyPage({ config }: { config: ArchivedCompany }) {
 					</p>
 				</header>
 				<p>{config.description}</p>
-				<CompanyValuationHistory config={config} />
+				<CompanyValuationHistory config={config} history={history} />
 			</main>
 		</Page>
 	);
 }
 
 export const company = Route.get("/companies/:name").use(async (c) => {
-	const catalog = await getCatalog();
+	// A company's id is its slug, so its history can load beside the catalog,
+	// which decides whether the page exists.
+	const history = loadHistory(c.params.name, c);
+	const previous = loadPrevious(c.params.name, c);
+	const catalog = await loadCatalog(c);
 	const archived = getArchivedCompany(catalog, c.params.name);
-	if (archived) return <ArchivedCompanyPage config={archived} />;
+	if (archived) {
+		return <ArchivedCompanyPage config={archived} history={history} />;
+	}
 
 	const config = getCompany(catalog, c.params.name);
 	if (!config) {
@@ -615,7 +661,7 @@ export const company = Route.get("/companies/:name").use(async (c) => {
 		<Page
 			title={`${config.name} valuation`}
 			description={config.description}
-			head={Render.raw({ markup: historyScript.tags })}
+			entries={[historyEntry]}
 		>
 			<main id="content">
 				<header>
@@ -623,9 +669,9 @@ export const company = Route.get("/companies/:name").use(async (c) => {
 					<p>{config.sector}</p>
 				</header>
 				<section>
-					<CompanyValuation config={config} load={load} />
+					<CompanyValuation config={config} load={load} previous={previous} />
 				</section>
-				<CompanyValuationHistory config={config} />
+				<CompanyValuationHistory config={config} history={history} />
 				<CompanyMethods config={config} load={load} />
 			</main>
 		</Page>
@@ -663,7 +709,7 @@ export const api = Route.get("/api").use((c) => {
 
 export const apiCompanies = Route.get("/api/companies").use(async (c) => {
 	expose(c.res.headers);
-	const { companies } = await getCatalog();
+	const { companies } = await loadCatalog(c);
 	return c.json({
 		companies: companies.map((config) => ({
 			id: config.id,
@@ -692,7 +738,7 @@ export const apiCompanies = Route.get("/api/companies").use(async (c) => {
 
 export const apiCompany = Route.get("/api/companies/:name").use(async (c) => {
 	expose(c.res.headers);
-	const catalog = await getCatalog();
+	const catalog = await loadCatalog(c);
 	const config = getCompany(catalog, c.params.name);
 	if (!config) {
 		const archived = getArchivedCompany(catalog, c.params.name);
@@ -755,7 +801,7 @@ export const apiCalculation = Route.get(
 	"/api/companies/:name/methods/:method",
 ).use(async (c) => {
 	expose(c.res.headers);
-	const config = getCompany(await getCatalog(), c.params.name);
+	const config = getCompany(await loadCatalog(c), c.params.name);
 	const method = config ? getCompanyMethod(config, c.params.method) : undefined;
 	if (!config || !method) {
 		c.res.status = 404;
@@ -966,14 +1012,32 @@ function dailyChange(
 		: null;
 }
 
+/** Loads the estimate a company's daily change is measured from. */
+function loadPrevious(id: string, c: Context) {
+	return getPreviousValuation(id).catch(() => {
+		skipCache(c);
+		return undefined;
+	});
+}
+
+function loadHistory(id: string, c: Context) {
+	return getValuationHistory(id).catch(() => {
+		skipCache(c);
+		return null;
+	});
+}
+
+type History = ReturnType<typeof loadHistory>;
+
 async function CompanyValuation(props: {
 	config: Company;
 	load: ReturnType<typeof resolveBoard>;
+	previous: ReturnType<typeof loadPrevious>;
 }) {
 	const { name, last } = props.config;
 	const [{ value: board }, previous] = await Promise.all([
 		props.load,
-		getPreviousValuation(props.config.id).catch(() => undefined),
+		props.previous,
 	]);
 	if (!board) {
 		return last ? (
@@ -1017,8 +1081,9 @@ async function CompanyValuation(props: {
 
 async function CompanyValuationHistory(props: {
 	config: Pick<Company, "id" | "slug" | "name">;
+	history: History;
 }) {
-	const history = await getValuationHistory(props.config.id).catch(() => null);
+	const history = await props.history;
 	const first = history?.[0];
 	const latest = history?.at(-1);
 	if (!history || !first || !latest) {
@@ -1725,7 +1790,11 @@ export const methodology = Route.get("/methodology/:method").use(async (c) => {
 	const { frontmatter, html } = method.content;
 
 	return (
-		<Page title={frontmatter.title} description={frontmatter.description}>
+		<Page
+			title={frontmatter.title}
+			description={frontmatter.description}
+			entries={[mathEntry]}
+		>
 			<main id="content">
 				<header>
 					<h1>{frontmatter.title}</h1>

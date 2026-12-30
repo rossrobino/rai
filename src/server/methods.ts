@@ -1,17 +1,8 @@
-import type { Result } from "@robino/md";
-import { MethodSchema } from "@/server/method-schema";
+// A macro: Bun runs it while bundling and keeps only its result, so neither
+// the Markdown processor nor KaTeX is part of the server.
+import { readMethods } from "@/server/read-methods" with { type: "macro" };
 
-const modules = import.meta.glob<Result<typeof MethodSchema>>(
-	"../content/methods/*.md",
-	{ eager: true },
-);
-
-export const methods = Object.entries(modules)
-	.map(([path, content]) => ({
-		name: path.slice(path.lastIndexOf("/") + 1, -3),
-		content,
-	}))
-	.sort((a, b) => a.content.frontmatter.order - b.content.frontmatter.order);
+export const methods = await readMethods();
 
 export function getMethod(name: string) {
 	return methods.find((method) => method.name === name);
