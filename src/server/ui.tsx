@@ -2,8 +2,10 @@ import { client } from "crumpet";
 import { Render, type JSX } from "ovr";
 import mono from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2";
 import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2";
+import iconFile from "@/assets/rai-icon.svg";
 import markFile from "@/assets/rai-mark.svg";
 import ogFile from "@/assets/rai-og.png";
+import touchFile from "@/assets/rai-touch.png";
 
 export const mark = client.url(markFile);
 
@@ -83,7 +85,9 @@ export function Layout(props: {
 					name="twitter:image:alt"
 					content="Rai — estimates from prediction markets"
 				/>
-				<link rel="icon" href={mark} type="image/svg+xml" />
+				{/* a tile, because not every browser recolors an icon in dark mode */}
+				<link rel="icon" href={client.url(iconFile)} type="image/svg+xml" />
+				<link rel="apple-touch-icon" href={client.url(touchFile)} />
 				{/* before the scripts, which would compete with them */}
 				<Fonts files={[sans, mono, ...(props.fonts ?? [])]} />
 				{Render.raw({
