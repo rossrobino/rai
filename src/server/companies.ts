@@ -207,7 +207,8 @@ export function buildCatalog(
 				slug,
 				name,
 				sector: profile?.sector ?? "Private company",
-				reason: profile?.reason ?? (listed ? "Now public" : "No valuation market"),
+				reason:
+					profile?.reason ?? (listed ? "Now public" : "No valuation market"),
 				description:
 					profile?.description ??
 					(listed
