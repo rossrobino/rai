@@ -608,12 +608,16 @@ export function parseGpuMarket(
 		const price = gpuPrice(optionalText(market.question) ?? "");
 		if (price == null) continue;
 		try {
+			const { bid, ask, rawProbability } =
+				market.closed === true
+					? { bid: null, ask: null, rawProbability: settledPrice(market) }
+					: quote(market, title);
 			contracts.push({
 				price,
-				rawProbability:
-					market.closed === true
-						? settledPrice(market)
-						: quote(market, title).rawProbability,
+				rawProbability,
+				bid,
+				ask,
+				volume: number(market.volume),
 			});
 		} catch {
 			// One contract without a usable quote does not hide the others.

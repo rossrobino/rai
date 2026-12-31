@@ -15,6 +15,13 @@
       "when": 1786483805750,
       "tag": "0001_dapper_tarot",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798732302523,
+      "tag": "0002_forecasts",
+      "breakpoints": true
     }
   ]
 }

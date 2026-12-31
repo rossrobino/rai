@@ -5,8 +5,8 @@ odds into plain estimates. It covers what private companies are worth, when the
 next AI models will ship, and what it will cost to rent an AI chip.
 
 All of its odds come from one source, Polymarket. Rai stores one valuation of
-each company a day in Turso, so changes can be followed over time. Release dates
-and GPU prices are not stored yet.
+each company a day in Turso, so changes can be followed over time. It also
+stores the expected release dates and GPU prices, with the odds behind them.
 
 ## What Rai calculates
 
@@ -166,6 +166,13 @@ Repeated job requests on the same US Eastern calendar date are idempotent. The
 same job makes one Alpha Vantage request and stores any previously unseen QQQ
 daily closes returned by the compact `TIME_SERIES_DAILY` response. A QQQ failure
 does not discard the primary valuation snapshot.
+
+The job also saves every expected release date in `release_forecasts` and every
+expected GPU price in `gpu_forecasts`, along with the odds they came from
+(`src/server/forecasts.ts`). These are independent of the valuations, so a
+failure of one leaves the others in place. It creates the two tables if they are
+missing. The site does not show this history yet. `/api/status` reports a day on
+which nothing was saved.
 
 ## Public API
 

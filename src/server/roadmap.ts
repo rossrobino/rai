@@ -55,12 +55,13 @@ const result = RoadmapSchema.parse([
 	{
 		id: "release-history",
 		stage: "foundation",
-		status: "candidate",
-		title: "Record release dates over time",
+		status: "underway",
+		title: "Show how forecasts change",
 		summary:
-			"Save each expected release date every day, as Rai already does for company values.",
+			"Rai saves every expected release date and GPU price once a day, with the odds behind it. Next is showing that history.",
 		points: [
 			"Show how the date for a model has moved, and what it was before the launch.",
+			"Show how the expected price of a chip has moved.",
 			"Keep the final forecast after a market closes, so it can be scored.",
 		],
 	},
@@ -140,6 +141,12 @@ export type RoadmapItem = (typeof roadmapItems)[number];
 /** What Rai has shipped, latest first, dated by when it went live. */
 export const shipped: Array<{ date: string; title: string; summary: string }> =
 	[
+		{
+			date: "2026-12-31",
+			title: "Daily forecasts",
+			summary:
+				"Rai saves every expected release date and GPU price once a day, so its forecasts can later be compared with what happened.",
+		},
 		{
 			date: "2026-12-31",
 			title: "GPU rental prices",

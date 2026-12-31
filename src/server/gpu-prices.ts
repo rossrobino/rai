@@ -5,6 +5,9 @@ export interface GpuContract {
 	price: number;
 	/** The chance that the month's average price is above `price`. */
 	rawProbability: number;
+	bid: number | null;
+	ask: number | null;
+	volume: number | null;
 }
 
 export interface GpuMarket {
