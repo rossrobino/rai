@@ -87,6 +87,26 @@ reads the price where the odds cross 50%, and a likely range from 25% to 75%.
 Past months stay for a year once their markets settle. `/api/status` reports an
 event whose rules have changed.
 
+### IPO dates
+
+The valuations page also lists when private companies may go public.
+`src/server/ipos.ts` applies the release-date method to Polymarket’s “IPO by”
+events and its list of companies that may go public before a year. A company with
+one deadline gets its odds but no date.
+
+### Accuracy
+
+The accuracy page scores past forecasts of AI model releases
+(`src/server/accuracy.ts`). It compares the odds 30 and 7 days before every
+decided deadline with what happened, including models that are still not out, and
+measures how far off the expected dates were for those that shipped.
+
+`src/server/forecast-history.ts` reads the odds of an earlier day. Up to December
+31, 2026 they come from `src/server/forecast-backfill.json`, which
+`scripts/backfill-forecasts.ts` collected once from Polymarket’s price history.
+After that they come from the daily job’s own records. The releases and GPU pages
+use the same history to show how a forecast has moved.
+
 ## Stack
 
 - OVR routes, server components, schemas, and streaming
@@ -171,8 +191,7 @@ The job also saves every expected release date in `release_forecasts` and every
 expected GPU price in `gpu_forecasts`, along with the odds they came from
 (`src/server/forecasts.ts`). These are independent of the valuations, so a
 failure of one leaves the others in place. It creates the two tables if they are
-missing. The site does not show this history yet. `/api/status` reports a day on
-which nothing was saved.
+missing. `/api/status` reports a day on which nothing was saved.
 
 ## Public API
 
@@ -192,7 +211,7 @@ metadata where numeric valuation data is returned.
 
 ## Routes
 
-- `/` — links to the valuations, releases, and GPU pages
+- `/` — links to the valuations, releases, GPU, and accuracy pages
 - `/valuations` — the Rai Index chart beside the current estimate for every
   company
 - `/dashboard` — redirects to `/valuations`
@@ -209,6 +228,7 @@ metadata where numeric valuation data is returned.
 - `/methodology/:method` — build-time-rendered methodology document
 - `/releases` — a chart of past and expected AI model releases for each lab, and
   a list of the expected dates in order, as two tabs
+- `/accuracy` — how past forecasts of AI model releases compared with what happened
 - `/gpus` — a chart of the expected rental price of each chip by month, and a
   table of every month
 - `/roadmap` — what may come next and what has shipped, both edited by hand in

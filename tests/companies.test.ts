@@ -102,7 +102,7 @@ test("a company without a market keeps its last estimate, then retires", () => {
 	const retired = last(graceDays + 1);
 	assert.equal(retired.companies.length, 0);
 	assert.equal(retired.archived[0]?.name, "Epic Games");
-	assert.equal(retired.archived[0]?.reason, "No open market");
+	assert.equal(retired.archived[0]?.reason, "No valuation market");
 });
 
 test("a company leaves the board once its IPO is confirmed", () => {

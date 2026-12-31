@@ -5,7 +5,7 @@ summary: Finds the date by which the market gives a new model an even chance of 
 eyebrow: Method 04
 status: Active
 order: 4
-updated: December 30, 2026
+updated: December 31, 2026
 readTime: 3 minute read
 ---
 
@@ -47,7 +47,15 @@ For example, with a 30% chance by January 31 and 70% by February 28, the chance 
 
 When the last deadline is still below 50%, no market says when the model will arrive. Rai shows “After” that deadline, and lists the model under “No date yet”, instead of guessing.
 
+## IPO dates
+
+Rai uses the same method for when a private company may go public, with two differences. It joins a company’s own “IPO by” event to the list of companies that may go public before a year, which adds one more deadline. And a company with a single deadline gets its odds but no date, because one chance a year away says little about the day.
+
+IPO quotes wider than 25 percentage points are left out. Some of these markets have barely traded.
+
 ## Limitations
+
+- In 2026, models shipped later than these odds implied. Rai shows the market’s view without correcting for that. The [accuracy page](/accuracy) compares past forecasts with what happened.
 
 - Many of these markets are small, so a single trade can move a date.
 - Releases often cluster around events, so the true chance does not rise in a straight line.

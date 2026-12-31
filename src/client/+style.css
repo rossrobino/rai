@@ -530,6 +530,65 @@
 		}
 	}
 
+	/* Each miss is a dot, placed by how many days off it was. */
+	.miss-chart {
+		position: relative;
+
+		.target {
+			block-size: 11px;
+			inline-size: 12px;
+			outline: none;
+			position: absolute;
+			transform: translateX(-50%);
+
+			&:not(:hover, :focus) > .tip {
+				display: none;
+			}
+
+			&:is(:hover, :focus) {
+				z-index: 1;
+			}
+		}
+	}
+
+	.misses {
+		display: grid;
+		gap: var(--size-5) var(--size-8);
+		grid-template-columns: minmax(0, 1fr);
+
+		@container page (min-width: 56rem) {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+	}
+
+	/* How often something happened, crossed by the odds it was given. */
+	.odds-table {
+		inline-size: 100%;
+
+		:is(th, td):nth-child(3) {
+			inline-size: 100%;
+			padding-inline: var(--size-4) var(--size-2);
+		}
+
+		tbody .bar {
+			background: linear-gradient(var(--foreground) 0 0) 0 50% / var(--share)
+				8px no-repeat;
+			block-size: 20px;
+			display: block;
+			position: relative;
+
+			&::after {
+				background-color: var(--foreground);
+				box-shadow: 0 0 0 2px var(--background);
+				content: "";
+				inline-size: 2px;
+				inset-block: 0;
+				inset-inline-start: var(--odds);
+				position: absolute;
+			}
+		}
+	}
+
 	.price-table small {
 		color: var(--muted);
 		display: block;

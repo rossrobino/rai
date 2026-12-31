@@ -33,7 +33,7 @@ const result = RoadmapSchema.parse([
 		summary:
 			"Measure how close each estimate came to what later happened: financings, tender offers, IPOs, and model releases.",
 		points: [
-			"Score release dates first, because a model’s launch day settles the question quickly and clearly.",
+			"Release dates are scored on the accuracy page. Add GPU prices and IPO dates as their markets settle.",
 			"Define comparable reference outcomes and preserve the model version used for every forecast.",
 			"Compare IPO-ladder and valuation-target errors out of sample rather than assuming equal accuracy.",
 			"Replace judgment-based weights only after the evidence is large enough to support calibration.",
@@ -53,16 +53,16 @@ const result = RoadmapSchema.parse([
 		],
 	},
 	{
-		id: "release-history",
+		id: "correct-optimism",
 		stage: "foundation",
-		status: "underway",
-		title: "Show how forecasts change",
+		status: "candidate",
+		title: "Correct for optimistic markets",
 		summary:
-			"Rai saves every expected release date and GPU price once a day, with the odds behind it. Next is showing that history.",
+			"In 2026, AI models shipped later than the odds implied. Rai shows those odds as they are, and could adjust for a lean that lasts.",
 		points: [
-			"Show how the date for a model has moved, and what it was before the launch.",
-			"Show how the expected price of a chip has moved.",
-			"Keep the final forecast after a market closes, so it can be scored.",
+			"Wait for enough settled markets to tell a lasting lean from a few late launches.",
+			"Test a correction on releases it was not fitted to.",
+			"Always show the market’s own date next to a corrected one.",
 		],
 	},
 	{
@@ -141,6 +141,23 @@ export type RoadmapItem = (typeof roadmapItems)[number];
 /** What Rai has shipped, latest first, dated by when it went live. */
 export const shipped: Array<{ date: string; title: string; summary: string }> =
 	[
+		{
+			date: "2026-12-31",
+			title: "Accuracy",
+			summary:
+				"How past forecasts of AI model releases compared with what happened, and how often the odds came true.",
+		},
+		{
+			date: "2026-12-31",
+			title: "IPO dates",
+			summary: "When private companies may go public, beside their valuations.",
+		},
+		{
+			date: "2026-12-31",
+			title: "How forecasts have moved",
+			summary:
+				"Release dates and GPU prices show what the markets expected a week or a month ago.",
+		},
 		{
 			date: "2026-12-31",
 			title: "Daily forecasts",

@@ -81,7 +81,7 @@ const profiles: Record<
 	openai: { name: "OpenAI", sector: "Artificial intelligence" },
 	oura: {
 		sector: "Health technology",
-		reason: "No open market",
+		reason: "No valuation market",
 		description:
 			"Oura’s only valuation market covered an IPO in 2026, which did not happen. Rai will not estimate its value without a current market.",
 	},
@@ -207,7 +207,7 @@ export function buildCatalog(
 				slug,
 				name,
 				sector: profile?.sector ?? "Private company",
-				reason: profile?.reason ?? (listed ? "Now public" : "No open market"),
+				reason: profile?.reason ?? (listed ? "Now public" : "No valuation market"),
 				description:
 					profile?.description ??
 					(listed
