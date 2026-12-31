@@ -242,10 +242,12 @@ test("the timeline places releases on a shared axis around today", () => {
 		months.map(({ label }) => label).join(" "),
 		"2026 Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec 2027 Feb Mar Apr May Jun",
 	);
-	// Meta has no row, because its only model has no expected date.
 	assert.deepEqual(
 		groups.map(({ lab, rows }) => [lab, rows.map(({ family }) => family)]),
-		[["OpenAI", ["GPT", "Sol"]]],
+		[
+			["OpenAI", ["GPT", "Sol"]],
+			["Meta", ["Muse"]],
+		],
 	);
 	const [gpt, sol] = groups[0]?.rows ?? [];
 	const [a, b] = sol?.dots ?? [];
@@ -254,6 +256,8 @@ test("the timeline places releases on a shared axis around today", () => {
 	const next = gpt?.dots[0];
 	assert.ok(a && next?.window && a.x < today && next.x > today);
 	assert.ok(next.window[0] < next.x && next.window[1] > next.x);
+	// Meta's only model has no expected date, so it is an arrow at the end.
+	assert.equal(groups[1]?.line[0]?.later, true);
 });
 
 test("dots that would overlap use separate lanes", () => {
@@ -304,7 +308,7 @@ test("each row is described in words", async () => {
 		markup,
 		/aria-label="OpenAI Sol: last released GPT-6 Sol on Sep 22, 2026; next may be GPT Sol 6\.3\+, around Jan \d+, 2027\."/,
 	);
-	assert.match(markup, /Luna\s*<small>\s*Released Sep 22, 2026/);
-	assert.match(markup, /GPT Sol 6\.3\+\s*<small>\s*Expected Jan \d+, 2027/);
+	assert.match(markup, /Luna<\/span>\s*<small>\s*Released Sep 22, 2026/);
+	assert.match(markup, /GPT Sol 6\.3\+<\/span>\s*<small>\s*Expected Jan \d+, 2027/);
 	assert.doesNotMatch(markup, /NaN|undefined/);
 });

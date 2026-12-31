@@ -142,9 +142,13 @@ test("a product without a date in the chart still has a row", () => {
 	);
 	// Both share one arrow while the company is closed.
 	assert.equal(products[0]?.line.length, 1);
-	// Models without a date stay in the list.
-	assert.equal(
-		timelineRows([], [{ ...release!, lab: "openai" }], now).groups.length,
-		0,
+	// A model without a date is in the row of its own line.
+	const { groups } = timelineRows(
+		[],
+		[{ ...release!, lab: "openai", name: "GPT Astra 9+" }],
+		now,
 	);
+	assert.equal(groups[0]?.rows[0]?.family, "Astra");
+	assert.equal(groups[0]?.rows[0]?.dots[0]?.later, "undated");
+	assert.equal(groups[0]?.rows[0]?.dots[0]?.version, "");
 });

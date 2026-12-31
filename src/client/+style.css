@@ -862,7 +862,15 @@
 			transform: translateX(-50%);
 
 			> .tip {
+				inline-size: max-content;
+				max-inline-size: 14rem;
 				visibility: hidden;
+				white-space: normal;
+
+				/* A long list wraps between names. */
+				> * {
+					white-space: nowrap;
+				}
 			}
 
 			&:is(:hover, :focus) {
