@@ -58,18 +58,37 @@ interface Dot {
 	x: number;
 	/** When an expected release is likely, or null for a past release. */
 	window: readonly [number, number] | null;
+	/** Set when it is not expected within the chart, and drawn as an arrow. */
+	later?: "dated" | "undated";
+}
+
+function when({ date, window, later }: Dot) {
+	const label =
+		later === "undated" ? "After" : window || later ? "Expected" : "Released";
+	return `${label} ${formatDate(date)}`;
 }
 
 /** Joins the dots that would overlap on a single line. */
 export function joinDots(dots: Dot[]) {
-	const joined: Array<{ x: number; expected: boolean; dots: Dot[] }> = [];
+	const joined: Array<{
+		x: number;
+		expected: boolean;
+		later: boolean;
+		dots: Dot[];
+	}> = [];
 	for (const dot of dots) {
 		const last = joined.at(-1);
 		const expected = dot.window != null;
-		if (last && last.expected === expected && dot.x - last.x < crowded) {
+		const later = dot.later != null;
+		if (
+			last &&
+			last.expected === expected &&
+			last.later === later &&
+			(later || dot.x - last.x < crowded)
+		) {
 			last.dots.push(dot);
 		} else {
-			joined.push({ x: dot.x, expected, dots: [dot] });
+			joined.push({ x: dot.x, expected, later, dots: [dot] });
 		}
 	}
 	return joined;
@@ -89,7 +108,8 @@ const noReleases: Releases = { past: [], upcoming: [] };
 
 /**
  * Sorts what each lab has released and may release into rows of dots, with a
- * row for each of the lab's lines of models. Products get a row each.
+ * row for each of the lab's lines of models. Products get a row each, even
+ * without a date in the chart.
  */
 export function timelineRows(
 	past: PastRelease[],
@@ -139,7 +159,23 @@ export function timelineRows(
 				window: [x(early), Math.min(100, x(late ?? lastDeadline))] as const,
 			};
 		});
-		const dots = [...released, ...expected].sort((a, b) => a.x - b.x);
+		const later = from.upcoming.flatMap((release): Dot[] => {
+			const { name, median, lastDeadline } = release;
+			if (main || release.lab !== slug || (median && shown(median))) return [];
+			return [
+				{
+					name,
+					date: median ?? lastDeadline,
+					x: 100,
+					window: null,
+					later: median ? "dated" : "undated",
+				},
+			];
+		});
+		const dots: Dot[] = [
+			...[...released, ...expected].sort((a, b) => a.x - b.x),
+			...later,
+		];
 		const families = Map.groupBy(dots, ({ name }) =>
 			main ? releaseFamily(name, model) : name,
 		);
@@ -177,11 +213,13 @@ type Group = ReturnType<typeof timelineRows>["groups"][number];
 type Row = Group["rows"][number];
 
 function describe(lab: string, { family, dots }: Row) {
-	const last = dots.findLast(({ window }) => !window);
-	const next = dots.find(({ window }) => window);
+	const last = dots.findLast(({ window, later }) => !window && !later);
+	const next = dots.find(({ window, later }) => window || later);
 	const parts = [
 		last ? `last released ${last.name} on ${formatDate(last.date)}` : "",
-		next ? `next may be ${next.name}, around ${formatDate(next.date)}` : "",
+		next
+			? `next may be ${next.name}, ${next.later === "undated" ? "after" : "around"} ${formatDate(next.date)}`
+			: "",
 	];
 	return `${lab === family ? lab : `${lab} ${family}`}: ${parts.filter(Boolean).join("; ")}.`;
 }
@@ -192,24 +230,31 @@ function describe(lab: string, { family, dots }: Row) {
  */
 function Target(props: { dots: Dot[]; x: number; y: number; height: number }) {
 	const { dots, x, y, height } = props;
-	const days = Map.groupBy(dots, ({ date }) => date);
+	const days = Map.groupBy(dots, when);
 	return (
 		<span
 			class={`target${x < 12 ? " start" : x > 85 ? " end" : ""}`}
-			style={`block-size:${height}px;inset-block-start:${y - height / 2}px;inset-inline-start:${x.toFixed(2)}%`}
+			style={`block-size:${height}px;inset-block-start:${y - height / 2}px;inset-inline-start:${x < 100 ? `${x.toFixed(2)}%` : "calc(100% - 9px)"}`}
 			tabindex="-1"
 		>
 			<span class="tip">
-				{[...days].map(([date, dots]) => (
+				{[...days].map(([day, dots]) => (
 					<>
 						{dots.map(({ name }) => name).join(", ")}
-						<small>
-							{dots[0]?.window ? "Expected" : "Released"} {formatDate(date)}
-						</small>
+						<small>{day}</small>
 					</>
 				))}
 			</span>
 		</span>
+	);
+}
+
+/** Points past the end of the chart. */
+function Arrow({ y }: { y: number }) {
+	return (
+		<svg x="100%" overflow="visible">
+			<path d={`M-13 ${y}h12m-4-4l4 4l-4 4`} />
+		</svg>
 	);
 }
 
@@ -218,14 +263,18 @@ function LabLine({ line }: { line: Group["line"] }) {
 	return (
 		<div aria-hidden="true">
 			<svg class="drawing" width="100%" height="32">
-				{line.map(({ x, expected }) => (
-					<circle
-						class={expected ? "open" : undefined}
-						cx={`${x.toFixed(2)}%`}
-						cy="16"
-						r="4"
-					/>
-				))}
+				{line.map(({ x, expected, later }) =>
+					later ? (
+						<Arrow y={16} />
+					) : (
+						<circle
+							class={expected ? "open" : undefined}
+							cx={`${x.toFixed(2)}%`}
+							cy="16"
+							r="4"
+						/>
+					),
+				)}
 			</svg>
 			{line.map(({ x, dots }) => (
 				<Target dots={dots} x={x} y={16} height={24} />
@@ -260,12 +309,16 @@ function TimelineRow({ lab, row }: { lab: string; row: Row }) {
 					)}
 					{row.dots.map((dot) => (
 						<>
-							<circle
-								class={dot.window ? "open" : undefined}
-								cx={`${dot.x.toFixed(2)}%`}
-								cy={y(dot.lane)}
-								r="4"
-							/>
+							{dot.later ? (
+								<Arrow y={y(dot.lane)} />
+							) : (
+								<circle
+									class={dot.window ? "open" : undefined}
+									cx={`${dot.x.toFixed(2)}%`}
+									cy={y(dot.lane)}
+									r="4"
+								/>
+							)}
 							{dot.version ? (
 								<text aria-hidden="true" x={`${dot.x.toFixed(2)}%`} y="12">
 									{dot.version}
@@ -418,7 +471,8 @@ export function Timeline(props: {
 			<figcaption>
 				Filled dots are past releases and open dots are expected dates. Open a
 				lab or company to see each model or product, with a line from a 25% to a
-				75% chance. Those without a date by {last} are only in the list.
+				75% chance. An arrow is a product without a date by {last}. Models
+				without one are only in the list.
 			</figcaption>
 		</figure>
 	);
