@@ -1,3 +1,5 @@
+import type { GpuContract } from "@/server/gpu-prices";
+import type { ReleaseContract } from "@/server/releases";
 import {
 	index,
 	integer,
@@ -85,5 +87,52 @@ export const marketPrices = sqliteTable(
 			table.symbol,
 			table.date,
 		),
+	],
+);
+
+/** Each day's expected release date of every model with open markets. */
+export const releaseForecasts = sqliteTable(
+	"release_forecasts",
+	{
+		id: text().primaryKey(),
+		/** US Eastern calendar day. */
+		day: text().notNull(),
+		observedAt: integer("observed_at", { mode: "timestamp_ms" }).notNull(),
+		lab: text().notNull(),
+		name: text().notNull(),
+		/** The Polymarket event, which stays the same if a model is renamed. */
+		url: text().notNull(),
+		/** Null when the odds do not get that far by the last deadline. */
+		early: text(),
+		median: text(),
+		late: text(),
+		odds: text({ mode: "json" }).$type<ReleaseContract[]>().notNull(),
+	},
+	(table) => [
+		uniqueIndex("release_forecasts_url_day_unique").on(table.url, table.day),
+		index("release_forecasts_day_idx").on(table.day),
+	],
+);
+
+/** Each day's expected price of every chip and month with open markets. */
+export const gpuForecasts = sqliteTable(
+	"gpu_forecasts",
+	{
+		id: text().primaryKey(),
+		/** US Eastern calendar day. */
+		day: text().notNull(),
+		observedAt: integer("observed_at", { mode: "timestamp_ms" }).notNull(),
+		chip: text().notNull(),
+		month: text().notNull(),
+		url: text().notNull(),
+		/** US dollars per GPU-hour. Null when the odds do not get that far. */
+		low: real(),
+		median: real().notNull(),
+		high: real(),
+		odds: text({ mode: "json" }).$type<GpuContract[]>().notNull(),
+	},
+	(table) => [
+		uniqueIndex("gpu_forecasts_url_day_unique").on(table.url, table.day),
+		index("gpu_forecasts_day_idx").on(table.day),
 	],
 );

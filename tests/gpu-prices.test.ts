@@ -18,7 +18,13 @@ const market = (
 	chip,
 	month,
 	url: "https://polymarket.com/event/example",
-	contracts: odds.map(([price, rawProbability]) => ({ price, rawProbability })),
+	contracts: odds.map(([price, rawProbability]) => ({
+		price,
+		rawProbability,
+		bid: null,
+		ask: null,
+		volume: null,
+	})),
 });
 
 const odds: [number, number][] = [

@@ -62,6 +62,12 @@ import { roadmapItems, shipped, type RoadmapItem } from "@/server/roadmap";
 import { Timeline, timelineStart } from "@/server/timeline";
 import { formatRange, PriceChart } from "@/server/price-chart";
 import {
+	createForecastTables,
+	missingForecasts,
+	recordGpuPrices,
+	recordReleases,
+} from "@/server/forecasts";
+import {
 	forecastGpuPrices,
 	formatGpuPrice,
 	formatMonth,
@@ -1205,13 +1211,17 @@ export const snapshotValuations = Route.get(
 	}
 
 	const observedAt = new Date();
-	const [{ observations, failures }, prices] = await Promise.all([
+	const [{ observations, failures }, prices, forecasts] = await Promise.all([
 		collectValuations(),
 		fetchQqq().catch(() => null),
+		saveForecasts(observedAt),
 	]);
 	if (observations.length === 0) {
 		return c.json(
-			{ error: "No company valuations were available for this run." },
+			{
+				error: "No company valuations were available for this run.",
+				forecasts,
+			},
 			502,
 		);
 	}
@@ -1242,14 +1252,47 @@ export const snapshotValuations = Route.get(
 			companies: observations.length,
 			failures,
 			benchmark,
+			forecasts,
 		});
 	} catch {
 		return c.json(
-			{ error: "The valuation snapshot could not be stored." },
+			{ error: "The valuation snapshot could not be stored.", forecasts },
 			500,
 		);
 	}
 });
+
+/**
+ * Saves the day's release dates and GPU prices. They and the valuations do not
+ * depend on each other, so a failure of one leaves the others in place.
+ */
+async function saveForecasts(observedAt: Date) {
+	const tables = createForecastTables();
+	const [releases, gpuPrices] = await Promise.all(
+		[
+			async () => {
+				const [{ markets }] = await Promise.all([
+					fetchReleaseMarkets(),
+					tables,
+				]);
+				return recordReleases(markets, observedAt);
+			},
+			async () => {
+				const [{ markets }] = await Promise.all([fetchGpuMarkets(), tables]);
+				return recordGpuPrices(markets, observedAt);
+			},
+		].map((save) =>
+			save().then(
+				(inserted) => ({ stored: true, inserted }),
+				(error) => {
+					console.error(error);
+					return { stored: false, inserted: 0 };
+				},
+			),
+		),
+	);
+	return { releases, gpuPrices };
+}
 
 async function resolveBoard(config: Company) {
 	try {
@@ -2218,6 +2261,7 @@ export const status = Route.get("/api/status").use(async (c) => {
 			`No daily snapshot has been recorded since ${latest ? formatDateTime(latest) : "tracking began"}.`,
 		);
 	}
+	if (latest) problems.push(...(await missingForecasts(new Date(latest))));
 	for (const { slug, observedAt } of recorded) {
 		const config = getCompany(catalog, slug);
 		if (config?.last && latest && observedAt < latest) {

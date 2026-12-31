@@ -13,6 +13,12 @@ declare module "*.png" {
 	export default file;
 }
 
+// Imported as text, with `with { type: "text" }`.
+declare module "*.sql" {
+	const text: string;
+	export default text;
+}
+
 declare namespace NodeJS {
 	interface ProcessEnv {
 		ALPHA_VANTAGE_API_KEY?: string;

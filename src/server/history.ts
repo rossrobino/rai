@@ -238,7 +238,7 @@ export function realizedVolatility(
 	};
 }
 
-const easternDay = new Intl.DateTimeFormat("en-CA", {
+export const easternDay = new Intl.DateTimeFormat("en-CA", {
 	year: "numeric",
 	month: "2-digit",
 	day: "2-digit",
