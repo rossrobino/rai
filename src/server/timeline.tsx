@@ -108,8 +108,8 @@ const noReleases: Releases = { past: [], upcoming: [] };
 
 /**
  * Sorts what each lab has released and may release into rows of dots, with a
- * row for each of the lab's lines of models. Products get a row each, even
- * without a date in the chart.
+ * row for each of the lab's lines of models. Products get a row each. Releases
+ * without a date in the chart are at its end.
  */
 export function timelineRows(
 	past: PastRelease[],
@@ -161,7 +161,7 @@ export function timelineRows(
 		});
 		const later = from.upcoming.flatMap((release): Dot[] => {
 			const { name, median, lastDeadline } = release;
-			if (main || release.lab !== slug || (median && shown(median))) return [];
+			if (release.lab !== slug || (median && shown(median))) return [];
 			return [
 				{
 					name,
@@ -184,9 +184,15 @@ export function timelineRows(
 		const rows = [...order].flatMap((family) => {
 			const dots = families.get(family);
 			if (!dots) return [];
-			const lanes = assignLanes(dots.map((dot) => dot.x));
+			// An arrow goes under a line that reaches the end of the chart.
+			const full = dots.some(({ window }) => window && window[1] > 97);
+			const lanes = assignLanes(dots.map((dot) => dot.x)).map((lane, i) =>
+				full && dots[i]?.later ? lane + 1 : lane,
+			);
 			// A product's row already has its full name.
-			const versions = main ? assignVersions(dots) : [];
+			const versions = main
+				? assignVersions(dots.filter(({ later }) => !later))
+				: [];
 			return {
 				family,
 				lanes: Math.max(...lanes) + 1,
@@ -240,7 +246,12 @@ function Target(props: { dots: Dot[]; x: number; y: number; height: number }) {
 			<span class="tip">
 				{[...days].map(([day, dots]) => (
 					<>
-						{dots.map(({ name }) => name).join(", ")}
+						{dots.map(({ name }, i) => (
+							<>
+								{i > 0 ? ", " : ""}
+								<span>{name}</span>
+							</>
+						))}
 						<small>{day}</small>
 					</>
 				))}
@@ -471,8 +482,7 @@ export function Timeline(props: {
 			<figcaption>
 				Filled dots are past releases and open dots are expected dates. Open a
 				lab or company to see each model or product, with a line from a 25% to a
-				75% chance. An arrow is a product without a date by {last}. Models
-				without one are only in the list.
+				75% chance. An arrow is a release without a date by {last}.
 			</figcaption>
 		</figure>
 	);
