@@ -115,3 +115,36 @@ test("products have their own rows on the timeline", () => {
 		],
 	);
 });
+
+test("a product without a date in the chart still has a row", () => {
+	const parsed = parseProduct(
+		optimus([
+			market("Will Tesla release Optimus by June 30, 2027?", 0.02, 0.09),
+		]),
+		tesla,
+	);
+	const release = estimateRelease(parsed!, now);
+	const { products } = timelineRows([], [], now, {
+		past: [],
+		upcoming: [release!, { ...release!, name: "Semi", median: "2027-10-23" }],
+	});
+	assert.equal(products[0]?.lab, "Tesla");
+	assert.deepEqual(
+		products[0]?.rows.map(({ family, dots }) => [
+			family,
+			dots[0]?.date,
+			dots[0]?.later,
+		]),
+		[
+			["Optimus", "2027-06-30", "undated"],
+			["Semi", "2027-10-23", "dated"],
+		],
+	);
+	// Both share one arrow while the company is closed.
+	assert.equal(products[0]?.line.length, 1);
+	// Models without a date stay in the list.
+	assert.equal(
+		timelineRows([], [{ ...release!, lab: "openai" }], now).groups.length,
+		0,
+	);
+});
