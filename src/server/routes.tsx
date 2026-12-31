@@ -59,7 +59,7 @@ import {
 } from "@/server/releases";
 import { roadmapItems, shipped, type RoadmapItem } from "@/server/roadmap";
 import { Timeline, timelineStart } from "@/server/timeline";
-import { Facts, Layout, mark } from "@/server/ui";
+import { Facts, Layout, Mark } from "@/server/ui";
 
 const units = {
 	monetaryValues: "millions of USD",
@@ -86,7 +86,7 @@ function Navigation(_: object, c: Context) {
 	return (
 		<>
 			<home.Anchor>
-				<img src={mark} alt="" width="20" height="20" />
+				<Mark />
 				Rai
 			</home.Anchor>
 			<nav aria-label="Primary navigation">

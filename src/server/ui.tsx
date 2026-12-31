@@ -3,11 +3,20 @@ import { Render, type JSX } from "ovr";
 import mono from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2";
 import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2";
 import iconFile from "@/assets/rai-icon.svg";
-import markFile from "@/assets/rai-mark.svg";
 import ogFile from "@/assets/rai-og.png";
 import touchFile from "@/assets/rai-touch.png";
 
-export const mark = client.url(markFile);
+/** The logo, in the color of the text around it so that it suits dark mode. */
+export function Mark() {
+	return (
+		<svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true">
+			<path
+				fill="currentColor"
+				d="M51.5 13.3C45.6 7 36.7 4.2 27.4 5.8 14.7 8 5.2 19.3 5.2 32.5c0 14.8 11.8 26.7 26.6 26.7 14.8 0 26.7-11.9 26.7-26.7 0-5.4-1.6-10.5-4.4-14.7l-10.8 9.1c.7 1.7 1.1 3.5 1.1 5.5 0 7-5.6 12.7-12.7 12.7S19 39.4 19 32.4s5.7-12.7 12.7-12.7c3.5 0 6.7 1.4 9 3.7l10.8-10.1Z"
+			/>
+		</svg>
+	);
+}
 
 /** The address of the site, for links that must be absolute. */
 const origin = "https://rai.robino.dev";
