@@ -66,6 +66,12 @@ tags are listed in `src/server/releases.ts`. The expected date is where the
 fitted probability crosses 50%, interpolated linearly between deadlines. Rai
 does not extrapolate past the last deadline.
 
+Products such as Tesla’s Optimus have a section of their own on the same pages.
+They come from open “released by”, “delivered by”, and similar events under the
+tags of the companies in `src/server/products.ts`. To follow another company, add
+it there. A deadline that has never traded and has a quote wider than 25 points is
+ignored, because new markets open at about 2% to 98%.
+
 Rai follows Anthropic, OpenAI, Google, SpaceXAI, Meta, DeepSeek, Alibaba,
 Moonshot AI, Z.ai, Mistral, Microsoft, Amazon, and SSI. A new lab needs an entry
 in `labs`, and shows up once it has a market or a past release. Amazon has no

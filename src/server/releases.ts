@@ -127,6 +127,8 @@ export interface ReleaseMarket {
 	lab: string;
 	url: string;
 	contracts: ReleaseContract[];
+	/** Whether a deadline is open that nobody has priced yet. */
+	waiting?: boolean;
 }
 
 export type Release = NonNullable<ReturnType<typeof estimateRelease>>;
@@ -143,10 +145,13 @@ export function releaseName(title: string) {
 }
 
 /**
- * Reads the deadline from a "... by January 31, 2027?" question. The market's
- * own end date is not used because it can differ from the date in its rules.
+ * Reads the deadline from a "... by January 31, 2027?" or "... before 2028?"
+ * question. The market's own end date is not used because it can differ from
+ * the date in its rules.
  */
 export function releaseDeadline(question: string) {
+	const year = /\bbefore (\d{4})\?$/.exec(question.trim())?.[1];
+	if (year) return `${Number(year) - 1}-12-31`;
 	const match = /\bby ([A-Z][a-z]+ \d{1,2},? \d{4})\?$/.exec(question.trim());
 	const date = new Date(`${match?.[1]} UTC`);
 	return Number.isFinite(date.getTime())

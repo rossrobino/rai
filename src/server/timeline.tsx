@@ -1,9 +1,11 @@
 import { Render } from "ovr";
 import { formatDate } from "@/server/model";
+import { makers } from "@/server/products";
 import {
 	labs,
 	releaseFamily,
 	releaseVersion,
+	type Lab,
 	type PastRelease,
 	type Release,
 } from "@/server/releases";
@@ -78,14 +80,22 @@ export function timelineStart(now = new Date()) {
 	return new Date(monthStart(now, -monthsBack));
 }
 
+interface Releases {
+	past: PastRelease[];
+	upcoming: Release[];
+}
+
+const noReleases: Releases = { past: [], upcoming: [] };
+
 /**
  * Sorts what each lab has released and may release into rows of dots, with a
- * row for each of the lab's lines of models.
+ * row for each of the lab's lines of models. Products get a row each.
  */
 export function timelineRows(
 	past: PastRelease[],
 	upcoming: Release[],
 	now = new Date(),
+	products = noReleases,
 ) {
 	const from = monthStart(now, -monthsBack);
 	const to = monthStart(now, monthsAhead + 1);
@@ -110,14 +120,18 @@ export function timelineRows(
 		},
 	);
 
-	const groups = labs.flatMap((lab) => {
-		const released = past
-			.filter((release) => release.lab === lab.slug && shown(release.date))
+	const group = (
+		lab: Pick<Lab, "slug" | "name"> & Partial<Lab>,
+		from: Releases,
+	) => {
+		const { slug, main = "", families: known = [] } = lab;
+		const model = { ...lab, main, families: known } as Lab;
+		const released = from.past
+			.filter((release) => release.lab === slug && shown(release.date))
 			.map(({ name, date }) => ({ name, date, x: x(date), window: null }));
-		const expected = upcoming.flatMap((release) => {
+		const expected = from.upcoming.flatMap((release) => {
 			const { name, median: date, early, late, lastDeadline } = release;
-			if (release.lab !== lab.slug || !date || !early || !shown(date))
-				return [];
+			if (release.lab !== slug || !date || !early || !shown(date)) return [];
 			return {
 				name,
 				date,
@@ -126,14 +140,17 @@ export function timelineRows(
 			};
 		});
 		const dots = [...released, ...expected].sort((a, b) => a.x - b.x);
-		const families = Map.groupBy(dots, ({ name }) => releaseFamily(name, lab));
+		const families = Map.groupBy(dots, ({ name }) =>
+			main ? releaseFamily(name, model) : name,
+		);
 		// The numbered line is first, and lines Rai does not know yet are last.
-		const order = new Set([lab.main, ...lab.families, ...families.keys()]);
+		const order = new Set([main, ...known, ...families.keys()]);
 		const rows = [...order].flatMap((family) => {
 			const dots = families.get(family);
 			if (!dots) return [];
 			const lanes = assignLanes(dots.map((dot) => dot.x));
-			const versions = assignVersions(dots);
+			// A product's row already has its full name.
+			const versions = main ? assignVersions(dots) : [];
 			return {
 				family,
 				lanes: Math.max(...lanes) + 1,
@@ -145,8 +162,15 @@ export function timelineRows(
 			};
 		});
 		return rows.length > 0 ? { lab: lab.name, rows, line: joinDots(dots) } : [];
-	});
-	return { groups, months, today: x(now.getTime()) };
+	};
+	return {
+		groups: labs.flatMap((lab) => group(lab, { past, upcoming })),
+		products: makers.flatMap(({ slug, name }) =>
+			group({ slug, name }, products),
+		),
+		months,
+		today: x(now.getTime()),
+	};
 }
 
 type Group = ReturnType<typeof timelineRows>["groups"][number];
@@ -295,19 +319,42 @@ function TimelineScript({ today }: { today: number }) {
 	});
 }
 
+function LabRows({ lab, rows, line }: Group) {
+	return (
+		<details>
+			<summary>
+				<span>{lab}</span>
+				<LabLine line={line} />
+			</summary>
+			{rows.map((row) => (
+				<TimelineRow lab={lab} row={row} />
+			))}
+		</details>
+	);
+}
+
 /** What each lab released lately and may release next, on a shared time axis. */
 export function Timeline(props: {
 	past: PastRelease[];
 	upcoming: Release[];
+	products?: Releases;
 	now?: Date;
 }) {
-	const { groups, months, today } = timelineRows(
+	const { groups, products, months, today } = timelineRows(
 		props.past,
 		props.upcoming,
 		props.now,
+		props.products,
 	);
-	if (groups.length === 0) return null;
+	if (groups.length + products.length === 0) return null;
 
+	const last = new Date(
+		monthStart(props.now ?? new Date(), monthsAhead),
+	).toLocaleDateString("en-US", {
+		month: "long",
+		year: "numeric",
+		timeZone: "UTC",
+	});
 	const names = (y: number) =>
 		months.map(({ x, label }) => (
 			<text class="quiet start" x={`${(x + 0.3).toFixed(2)}%`} y={y}>
@@ -351,17 +398,15 @@ export function Timeline(props: {
 							{names(30)}
 						</svg>
 					</div>
-					{groups.map(({ lab, rows, line }) => (
-						<details>
-							<summary>
-								<span>{lab}</span>
-								<LabLine line={line} />
-							</summary>
-							{rows.map((row) => (
-								<TimelineRow lab={lab} row={row} />
-							))}
-						</details>
-					))}
+					{groups.map(LabRows)}
+					{products.length > 0 ? (
+						<>
+							<h2>
+								<span>Products</span>
+							</h2>
+							{products.map(LabRows)}
+						</>
+					) : null}
 					<div class="months" aria-hidden="true">
 						<svg class="drawing" width="100%" height="20">
 							{names(14)}
@@ -372,8 +417,8 @@ export function Timeline(props: {
 			<TimelineScript today={today} />
 			<figcaption>
 				Filled dots are past releases and open dots are expected dates. Open a
-				lab to see each line of models, with a line from a 25% to a 75% chance.
-				Models without a date yet are only in the list.
+				lab or company to see each model or product, with a line from a 25% to a
+				75% chance. Those without a date by {last} are only in the list.
 			</figcaption>
 		</figure>
 	);

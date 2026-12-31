@@ -180,7 +180,7 @@
 	body > header > a,
 	.value,
 	.companies :is(li[aria-hidden], span:not(:first-child), small),
-	:is(.releases, .roadmap) :is(h2, small, summary span:last-child),
+	:is(.releases, .roadmap) :is(h2, h3, small, summary span:last-child),
 	.toolbar,
 	.history-chart,
 	h2 small,
@@ -300,7 +300,7 @@
 		grid-template-columns: 7rem minmax(0, 1fr);
 		scroll-margin-block-start: var(--size-5);
 
-		h2 {
+		:is(h2, h3) {
 			color: var(--muted);
 			font-size: var(--font-size-1);
 			font-weight: 400;
@@ -741,6 +741,16 @@
 			position: relative;
 		}
 
+		h2 {
+			border-block-start: var(--border);
+			padding-block: var(--size-5) var(--size-1);
+
+			> span {
+				inset-inline-start: 0;
+				position: sticky;
+			}
+		}
+
 		details {
 			border-block-start: var(--border);
 
@@ -960,7 +970,7 @@
 		.roadmap {
 			grid-template-columns: minmax(0, 1fr);
 
-			h2 {
+			:is(h2, h3) {
 				padding-block-start: var(--size-5);
 			}
 		}

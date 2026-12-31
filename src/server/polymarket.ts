@@ -12,6 +12,7 @@ import {
 } from "@/server/model";
 import { matchRelease, type DecidedMarket } from "@/server/accuracy";
 import { ipoQuestion, ipoSlug, type IpoContract } from "@/server/ipos";
+import { makers, productHistory, productName } from "@/server/products";
 import { releaseHistory } from "@/server/release-history";
 import {
 	distinctWords,
@@ -540,14 +541,38 @@ function parseRelease(event: unknown): ReleaseMarket | null {
 		return null;
 	}
 
+	const priced = releaseContracts(event.markets, title);
+	// "Released on" events repeat the claim of a "released by" event.
+	if (priced.undated) return null;
+	return {
+		name: releaseName(title),
+		lab: lab.slug,
+		url: `https://polymarket.com/event/${slug}`,
+		contracts: priced.contracts,
+		waiting: priced.waiting,
+	};
+}
+
+/** Reads the odds for each open deadline of a release event. */
+function releaseContracts(markets: unknown[], title: string) {
 	const contracts: ReleaseContract[] = [];
-	for (const market of event.markets) {
+	let undated = false;
+	let waiting = false;
+	for (const market of markets) {
 		if (!isRecord(market) || market.closed === true) continue;
 		const deadline = releaseDeadline(optionalText(market.question) ?? "");
-		// "Released on" events repeat the claim of a "released by" event.
-		if (!deadline) return null;
+		if (!deadline) {
+			undated = true;
+			continue;
+		}
 		try {
-			const { bid, ask, rawProbability } = quote(market, title);
+			const { bid, ask, lastTrade, rawProbability } = quote(market, title);
+			// A new market opens at 2¢ to 98¢. Until someone trades or narrows it,
+			// its midpoint is not a forecast.
+			if (lastTrade == null && (ask ?? 1) - (bid ?? 0) > 0.25) {
+				waiting = true;
+				continue;
+			}
 			contracts.push({
 				deadline,
 				rawProbability,
@@ -559,13 +584,66 @@ function parseRelease(event: unknown): ReleaseMarket | null {
 			// One contract without a usable quote does not hide the others.
 		}
 	}
+	return { contracts, undated, waiting };
+}
 
+/** Reads an open event on when a maker's product will be out. */
+export function parseProduct(
+	event: Record<string, unknown>,
+	maker: (typeof makers)[number],
+): ReleaseMarket | null {
+	const title = optionalText(event.title);
+	const slug = optionalText(event.slug);
+	const name = title ? productName(title, maker.name) : null;
+	if (!title || !slug || !name || !Array.isArray(event.markets)) return null;
+	const tags = Array.isArray(event.tags) ? event.tags : [];
+	if (tags.some((tag) => isRecord(tag) && tag.slug === "ai-releases")) {
+		return null;
+	}
+	const { contracts, waiting } = releaseContracts(event.markets, title);
 	return {
-		name: releaseName(title),
-		lab: lab.slug,
+		name,
+		lab: maker.slug,
 		url: `https://polymarket.com/event/${slug}`,
 		contracts,
+		waiting,
 	};
+}
+
+/** Discovers every open event on when a product will be out. */
+export async function fetchProductMarkets() {
+	const markets = await Promise.all(
+		makers.map(async (maker) =>
+			(await fetchTagged(maker.tag)).map((event) => parseProduct(event, maker)),
+		),
+	);
+	return {
+		fetchedAt: new Date().toISOString(),
+		markets: markets.flat().filter((market) => market != null),
+	};
+}
+
+/** Finds the products that were released since a date, latest first. */
+export async function fetchPastProducts(since: Date, now = new Date()) {
+	// Older ones are in the code, and these tags have many other closed events.
+	const closedSince = new Date(now.getTime() - 120 * 86_400_000);
+	const found = await Promise.all(
+		makers
+			// OpenAI's tag is almost all models.
+			.filter(({ slug }) => slug !== "openai")
+			.map(async (maker) =>
+				(await fetchTagged(maker.tag, { closedSince })).flatMap((event) => {
+					const title = optionalText(event.title) ?? "";
+					const name = productName(title, maker.name);
+					const date = name ? settledDate(event) : null;
+					return name && date ? { name, lab: maker.slug, date } : [];
+				}),
+			),
+	);
+	const from = since.toISOString().slice(0, 10);
+	return mergeReleases(found.flat(), productHistory).filter(
+		({ date }) => date >= from,
+	);
 }
 
 /** Discovers every open "model released by" event for the supported labs. */
@@ -747,14 +825,7 @@ export function parsePastRelease(event: Record<string, unknown>) {
 	const kind = /\breleased (by|on)\b/i.exec(title ?? "")?.[1];
 	if (!title || !lab || !kind || !Array.isArray(event.markets)) return null;
 
-	const settled = event.markets
-		.filter(isRecord)
-		.filter(
-			(market) =>
-				market.closed === true &&
-				strings(market.outcomes)[0] === "Yes" &&
-				Number(strings(market.outcomePrices)[0]) > 0.99,
-		);
+	const settled = settledYes(event.markets);
 	const name = releaseName(title);
 	if (kind.toLowerCase() === "on") {
 		for (const market of settled) {
@@ -769,15 +840,28 @@ export function parsePastRelease(event: Record<string, unknown>) {
 		return null;
 	}
 
-	const closed = settled.map(closedAt).filter((time) => time != null);
-	return closed.length > 0
-		? {
-				exact: false,
-				name,
-				lab: lab.slug,
-				date: easternDate.format(Math.min(...closed)),
-			}
-		: null;
+	const date = settledDate(event);
+	return date ? { exact: false, name, lab: lab.slug, date } : null;
+}
+
+/** The markets that closed because the release happened. */
+function settledYes(markets: unknown[]) {
+	return markets
+		.filter(isRecord)
+		.filter(
+			(market) =>
+				market.closed === true &&
+				strings(market.outcomes)[0] === "Yes" &&
+				Number(strings(market.outcomePrices)[0]) > 0.99,
+		);
+}
+
+/** The day an event's first market closed because the release happened. */
+function settledDate(event: Record<string, unknown>) {
+	const closed = settledYes(Array.isArray(event.markets) ? event.markets : [])
+		.map(closedAt)
+		.filter((time) => time != null);
+	return closed.length > 0 ? easternDate.format(Math.min(...closed)) : null;
 }
 
 /** Finds the models that labs released since a date, latest first. */
