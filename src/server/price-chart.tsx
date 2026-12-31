@@ -3,6 +3,7 @@ import {
 	formatMonth,
 	monthEnd,
 	type GpuForecast,
+	type GpuPrice,
 } from "@/server/gpu-prices";
 
 /**
@@ -25,7 +26,11 @@ function tickStep(highest: number) {
 }
 
 /** Places a chip's prices. The months are shared by every chart on the page. */
-export function priceChart(forecast: GpuForecast, all: GpuForecast[]) {
+export function priceChart(
+	forecast: GpuForecast,
+	all: GpuForecast[],
+	earlier: GpuPrice[] = [],
+) {
 	const months = all.flatMap(({ prices }) => prices.map(({ month }) => month));
 	const from = Math.min(...months.map(monthStart));
 	const to = Math.max(...months.map(monthEnd));
@@ -33,17 +38,26 @@ export function priceChart(forecast: GpuForecast, all: GpuForecast[]) {
 
 	const highest = Math.max(
 		...forecast.prices.map(({ median, high }) => high ?? median),
+		...earlier.map(({ median }) => median),
 	);
 	const y = (price: number) =>
 		bottom - (Math.min(price, highest) / highest) * (bottom - top);
 
-	const points = forecast.prices.map((price) => ({
-		...price,
-		x: x((monthStart(price.month) + monthEnd(price.month)) / 2),
-		y: y(price.median),
-		yLow: y(price.low ?? 0),
-		yHigh: y(price.high ?? highest),
-	}));
+	const middle = (month: string) =>
+		x((monthStart(month) + monthEnd(month)) / 2);
+	const points = forecast.prices.map((price) => {
+		const before = earlier.find(({ month }) => month === price.month)?.median;
+		return {
+			...price,
+			x: middle(price.month),
+			y: y(price.median),
+			yLow: y(price.low ?? 0),
+			yHigh: y(price.high ?? highest),
+			/** What was expected before, and where to draw it. */
+			before,
+			yBefore: before == null ? null : y(before),
+		};
+	});
 
 	const step = tickStep(highest);
 	const ticks = Array.from(
@@ -98,6 +112,9 @@ function Target({ points, i }: { points: Point[]; i: number }) {
 				<small>
 					{point.past ? "Past average" : `Likely ${formatRange(point)}`}
 				</small>
+				{point.before == null ? null : (
+					<small>{formatGpuPrice(point.before)} a month ago</small>
+				)}
 			</span>
 		</span>
 	);
@@ -107,12 +124,21 @@ function Target({ points, i }: { points: Point[]; i: number }) {
 export function PriceChart(props: {
 	forecast: GpuForecast;
 	all: GpuForecast[];
+	/** What the markets expected a month ago. */
+	earlier: GpuPrice[];
 }) {
 	const { forecast } = props;
-	const { points, ticks, seasons } = priceChart(forecast, props.all);
+	const { points, ticks, seasons } = priceChart(
+		forecast,
+		props.all,
+		props.earlier,
+	);
 	const first = points[0];
 	const last = points.at(-1);
 	if (!first || !last) return null;
+	// The last price goes below its point when the earlier line is just above.
+	const crowded =
+		last.yBefore != null && last.yBefore < last.y && last.y - last.yBefore < 30;
 
 	const label = `${forecast.chip} average rental price: ${points
 		.map(
@@ -143,6 +169,14 @@ export function PriceChart(props: {
 						])}Z`}
 					/>
 					<path
+						class="guide"
+						d={path(
+							points.flatMap(({ x, yBefore }): [number, number][] =>
+								yBefore == null ? [] : [[x, yBefore]],
+							),
+						)}
+					/>
+					<path
 						class="line"
 						d={path(points.map(({ x, y }): [number, number] => [x, y]))}
 					/>
@@ -168,7 +202,7 @@ export function PriceChart(props: {
 				<text
 					class="result"
 					x={`${last.x.toFixed(2)}%`}
-					y={(last.y - 11).toFixed(1)}
+					y={(last.y + (crowded ? 20 : -11)).toFixed(1)}
 				>
 					{formatGpuPrice(last.median)}
 				</text>

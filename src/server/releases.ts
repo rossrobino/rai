@@ -147,7 +147,7 @@ export function releaseName(title: string) {
  * own end date is not used because it can differ from the date in its rules.
  */
 export function releaseDeadline(question: string) {
-	const match = /\bby ([A-Z][a-z]+ \d{1,2}, \d{4})\?$/.exec(question.trim());
+	const match = /\bby ([A-Z][a-z]+ \d{1,2},? \d{4})\?$/.exec(question.trim());
 	const date = new Date(`${match?.[1]} UTC`);
 	return Number.isFinite(date.getTime())
 		? date.toISOString().slice(0, 10)
@@ -225,7 +225,7 @@ export function distinctWords(name: string) {
 }
 
 /** Whether two names a few days apart can only mean the same model. */
-function sameRelease(a: PastRelease, b: PastRelease, days: number) {
+export function sameRelease(a: PastRelease, b: PastRelease, days: number) {
 	if (a.lab !== b.lab) return false;
 	const apart = Math.abs(endOfDay(a.date) - endOfDay(b.date)) / 86_400_000;
 	if (apart > days) return false;

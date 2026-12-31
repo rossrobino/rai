@@ -45,7 +45,9 @@ import { getMethod, methods } from "@/server/methods";
 import {
 	fetchLadder,
 	fetchPastReleases,
+	fetchDecidedReleases,
 	fetchGpuMarkets,
+	fetchIpoDates,
 	fetchReleaseMarkets,
 	fetchTargets,
 } from "@/server/polymarket";
@@ -68,6 +70,23 @@ import {
 	recordReleases,
 } from "@/server/forecasts";
 import {
+	releaseOn,
+	scoreDates,
+	scoreOdds,
+	summarizeDates,
+	type DecidedMarket,
+} from "@/server/accuracy";
+import { MissChart, OddsTable, placeMisses } from "@/server/accuracy-chart";
+import {
+	eventSlug,
+	getGpuOdds,
+	getReleaseOdds,
+	shiftDay,
+	type OddsHistory,
+} from "@/server/forecast-history";
+import { estimateIpos, type Ipo } from "@/server/ipos";
+import {
+	earlierGpuPrices,
 	forecastGpuPrices,
 	formatGpuPrice,
 	formatMonth,
@@ -110,6 +129,9 @@ function Navigation(_: object, c: Context) {
 					Releases
 				</releases.Anchor>
 				<gpus.Anchor aria-current={current("/gpus")}>GPUs</gpus.Anchor>
+				<accuracy.Anchor aria-current={current("/accuracy")}>
+					Accuracy
+				</accuracy.Anchor>
 				<methodologies.Anchor aria-current={current("/methodology")}>
 					Methodology
 				</methodologies.Anchor>
@@ -254,6 +276,12 @@ export const home = Route.get("/").use(() => (
 						</small>
 					</gpus.Anchor>
 				</li>
+				<li>
+					<accuracy.Anchor>
+						Accuracy
+						<small>How past forecasts compared with what happened</small>
+					</accuracy.Anchor>
+				</li>
 			</ul>
 		</main>
 	</Page>
@@ -293,6 +321,7 @@ export const valuations = Route.get("/valuations").use((c) => {
 						<CompanyList catalog={catalog} />
 					</div>
 				</div>
+				<IpoDates load={loadIpos()} catalog={catalog} />
 				<footer>
 					<p>
 						1D compares each estimate with the last snapshot from an earlier
@@ -307,6 +336,141 @@ export const valuations = Route.get("/valuations").use((c) => {
 		</Page>
 	);
 });
+
+/** Loads when each private company may go public. */
+async function loadIpos() {
+	const loaded = await fetchIpoDates().catch((error) => {
+		console.error(error);
+		return null;
+	});
+	const ipos = estimateIpos(loaded?.contracts ?? []);
+	return loaded && ipos.length > 0 ? ipos : null;
+}
+
+/** An expected date, or the odds of an IPO by the last deadline. */
+function ipoDate(ipo: Ipo) {
+	return ipo.median
+		? formatDate(ipo.median)
+		: `${formatProbability(ipo.lastProbability)} by ${formatDate(ipo.lastDeadline)}`;
+}
+
+/** Below this chance, companies are listed together at the end. */
+const unlikely = 0.4;
+
+async function IpoDates(
+	props: {
+		load: ReturnType<typeof loadIpos>;
+		catalog: Promise<Catalog | null>;
+	},
+	c: Context,
+) {
+	const [ipos, catalog] = await Promise.all([props.load, props.catalog]);
+	if (!ipos) {
+		skipCache(c);
+		return (
+			<section id="ipos">
+				<h2>IPO dates</h2>
+				<p>IPO markets are temporarily unavailable.</p>
+			</section>
+		);
+	}
+
+	const rows = (some: Ipo[]) =>
+		some.map((ipo) => {
+			const config = catalog ? getCompany(catalog, ipo.slug) : undefined;
+			return (
+				<OddsDetails name={ipo.name} value={ipoDate(ipo)} estimate={ipo}>
+					{config ? (
+						<>
+							{" "}
+							·{" "}
+							<company.Anchor params={{ name: config.slug }}>
+								Valuation
+							</company.Anchor>
+						</>
+					) : null}
+				</OddsDetails>
+			);
+		});
+	const dated = ipos.filter(({ median }) => median);
+	const undated = ipos.filter(({ median }) => !median);
+	const likely = undated.filter(
+		({ lastProbability }) => lastProbability >= unlikely,
+	);
+	const rest = undated.filter(
+		({ lastProbability }) => lastProbability < unlikely,
+	);
+	return (
+		<section id="ipos">
+			<h2>IPO dates</h2>
+			<p class="muted">
+				When private companies may go public. A company gets a date once the
+				odds reach 50% and there is more than one deadline to read it from. An
+				asterisk marks a wide bid–ask spread, so that one is less reliable.
+			</p>
+			<div class="columns">
+				{dated.length > 0 ? (
+					<div>
+						<section class="list releases">
+							<h3>Expected date</h3>
+							<div>{rows(dated)}</div>
+						</section>
+					</div>
+				) : null}
+				<div>
+					<section class="list releases">
+						<h3>Odds only</h3>
+						<div>{rows(likely)}</div>
+					</section>
+					{rest.length > 0 ? (
+						<details>
+							<summary>
+								{rest.length} more under {formatProbability(unlikely)}
+							</summary>
+							<section class="list releases">
+								<div>{rows(rest)}</div>
+							</section>
+						</details>
+					) : null}
+				</div>
+			</div>
+		</section>
+	);
+}
+
+/** Shows when a company on the board may go public. */
+async function CompanyIpo(props: { slug: string }, c: Context) {
+	const ipos = await loadIpos();
+	if (!ipos) skipCache(c);
+	const ipo = ipos?.find(({ slug }) => slug === props.slug);
+	if (!ipo) return null;
+
+	return (
+		<section>
+			<h2>IPO</h2>
+			<Facts
+				rows={[
+					...(ipo.median
+						? [["Expected", formatDate(ipo.median)] as [string, string]]
+						: []),
+					...ipo.contracts.map(
+						({ deadline, probability }): [string, string] => [
+							`By ${formatDate(deadline)}`,
+							formatProbability(probability),
+						],
+					),
+				]}
+			/>
+			<p class="muted">
+				Odds of going public, from{" "}
+				<a href={ipo.url} target="_blank" rel="noreferrer">
+					Polymarket
+				</a>
+				. <a href="/valuations#ipos">See all IPO dates</a>
+			</p>
+		</section>
+	);
+}
 
 /** The former address of the valuations page. */
 export const dashboard = Route.get("/dashboard").use((c) =>
@@ -486,7 +650,7 @@ export const releases = Route.get("/releases").use((c) => {
 					<ReleaseTimeline upcoming={upcoming} past={past} />
 				</div>
 				<div class="view" id="list">
-					<ReleaseList load={upcoming} />
+					<ReleaseList load={upcoming} history={loadReleaseOdds(c)} />
 					<PastReleases load={past} />
 				</div>
 				<footer>
@@ -496,7 +660,8 @@ export const releases = Route.get("/releases").use((c) => {
 							params={{ method: "prediction-market-release-dates" }}
 						>
 							How dates are estimated
-						</methodology.Anchor>
+						</methodology.Anchor>{" "}
+						· <accuracy.Anchor>How accurate they have been</accuracy.Anchor>
 					</p>
 					<p>
 						+ That version or any higher one counts. * Wide bid–ask spread, so
@@ -517,6 +682,15 @@ function ReleaseViews() {
 	return Render.raw({
 		markup: `<div class="toolbar"><div role="radiogroup" aria-label="View">${views.join("")}</div></div>`,
 		markdown: "",
+	});
+}
+
+/** Loads the past odds of every model, or nothing if they cannot be read. */
+function loadReleaseOdds(c: Context) {
+	return getReleaseOdds().catch((error) => {
+		console.error(error);
+		skipCache(c);
+		return null;
 	});
 }
 
@@ -618,10 +792,13 @@ async function UpcomingModels(props: { slug: string }, c: Context) {
 }
 
 async function ReleaseList(
-	props: { load: ReturnType<typeof loadReleases> },
+	props: {
+		load: ReturnType<typeof loadReleases>;
+		history: ReturnType<typeof loadReleaseOdds>;
+	},
 	c: Context,
 ) {
-	const loaded = await props.load;
+	const [loaded, history] = await Promise.all([props.load, props.history]);
 	if (!loaded) {
 		skipCache(c);
 		return <p>Release markets are temporarily unavailable.</p>;
@@ -644,7 +821,7 @@ async function ReleaseList(
 								<h2>{month}</h2>
 								<div>
 									{all.map((release) => (
-										<ReleaseEstimate release={release} />
+										<ReleaseEstimate release={release} history={history} />
 									))}
 								</div>
 							</section>
@@ -684,36 +861,80 @@ function releaseWindow(release: Release) {
 		: `Likely ${formatDate(release.early)} – after ${formatDate(release.lastDeadline)}`;
 }
 
-function ReleaseEstimate({ release }: { release: Release }) {
+/** Says what the expected date was before, if the market is that old. */
+function earlierDates(release: Release, history: OddsHistory | null) {
+	if (!history) return null;
+	const today = new Date().toISOString().slice(0, 10);
+	const model = { ...release, slug: eventSlug(release.url) };
+	const dates = [
+		{ days: 7, ago: "a week ago" },
+		{ days: 30, ago: "a month ago" },
+	].flatMap(({ days, ago }) => {
+		const before = releaseOn(history, model, shiftDay(today, -days));
+		return before ? `${releaseDate(before)} ${ago}` : [];
+	});
+	return dates.length > 0 ? `The estimate was ${dates.join(" and ")}.` : null;
+}
+
+function ReleaseEstimate(props: {
+	release: Release;
+	history: OddsHistory | null;
+}) {
+	const { release } = props;
 	const lab = labName(release.lab);
+	const earlier = earlierDates(release, props.history);
+	return (
+		<OddsDetails
+			name={release.name}
+			note={release.name.includes(lab) ? undefined : lab}
+			value={releaseDate(release)}
+			estimate={release}
+		>
+			{earlier ? (
+				<>
+					<br />
+					{earlier}
+				</>
+			) : null}
+		</OddsDetails>
+	);
+}
+
+/** One line that opens to the odds by each deadline. */
+function OddsDetails(props: {
+	name: string;
+	note?: string;
+	value: string;
+	estimate: Release;
+	children?: JSX.Element;
+}) {
+	const { name, note, value, estimate } = props;
 	return (
 		<details>
 			<summary>
 				<span>
-					{release.name}{" "}
-					{release.name.includes(lab) ? null : <small>{lab}</small>}
+					{name} {note ? <small>{note}</small> : null}
 				</span>
 				<span>
-					{releaseDate(release)}
-					{release.contracts.some(wide) ? (
+					{value}
+					{estimate.contracts.some(wide) ? (
 						<span title="Wide bid–ask spread">*</span>
 					) : null}
 				</span>
 			</summary>
 			<Facts
-				rows={[
-					...release.contracts.map((contract): [string, string] => [
-						`By ${formatDate(contract.deadline)}`,
-						formatProbability(contract.probability),
-					]),
-				]}
+				rows={estimate.contracts.map((contract): [string, string] => [
+					`By ${formatDate(contract.deadline)}`,
+					formatProbability(contract.probability),
+				])}
 			/>
 			<p class="muted">
-				{releaseWindow(release)} · {compactDollars.format(release.volume)}{" "}
+				{releaseWindow(estimate)} · {compactDollars.format(estimate.volume)}{" "}
 				traded ·{" "}
-				<a href={release.url} target="_blank" rel="noreferrer">
+				<a href={estimate.url} target="_blank" rel="noreferrer">
 					Polymarket
 				</a>
+				{props.children}
 			</p>
 		</details>
 	);
@@ -941,6 +1162,7 @@ export const company = Route.get("/companies/:name").use(async (c) => {
 					<CompanyValuation config={config} load={load} previous={previous} />
 				</section>
 				<CompanyValuationHistory config={config} history={history} />
+				<CompanyIpo slug={config.slug} />
 				<UpcomingModels slug={config.slug} />
 				<CompanyMethods config={config} load={load} />
 			</main>
@@ -1926,9 +2148,9 @@ function MethodSources(props: { method: string }) {
 	);
 }
 
-export const gpus = Route.get("/gpus").use(() => {
+export const gpus = Route.get("/gpus").use((c) => {
 	// Not awaited, so the page starts to arrive while the markets load.
-	const load = loadGpuPrices();
+	const load = loadGpuPrices(c);
 	return (
 		<Page
 			title="GPU rental prices"
@@ -1966,14 +2188,29 @@ export const gpus = Route.get("/gpus").use(() => {
 	);
 });
 
-async function loadGpuPrices() {
-	const loaded = await fetchGpuMarkets().catch((error) => {
-		console.error(error);
-		return null;
-	});
-	const forecasts = forecastGpuPrices(loaded?.markets ?? []);
+async function loadGpuPrices(c: Context) {
+	const [loaded, history] = await Promise.all([
+		fetchGpuMarkets().catch((error) => {
+			console.error(error);
+			return null;
+		}),
+		getGpuOdds().catch((error) => {
+			console.error(error);
+			skipCache(c);
+			return null;
+		}),
+	]);
+	const markets = loaded?.markets ?? [];
+	const forecasts = forecastGpuPrices(markets);
+	const now = new Date().toISOString().slice(0, 10);
 	return loaded && forecasts.length > 0
-		? { forecasts, fetchedAt: loaded.fetchedAt }
+		? {
+				forecasts,
+				earlier: history
+					? earlierGpuPrices(markets, history, shiftDay(now, -30))
+					: [],
+				fetchedAt: loaded.fetchedAt,
+			}
 		: null;
 }
 
@@ -1987,7 +2224,7 @@ async function GpuPrices(
 		return <p>GPU price markets are temporarily unavailable.</p>;
 	}
 
-	const { forecasts, fetchedAt } = loaded;
+	const { forecasts, earlier, fetchedAt } = loaded;
 	const months = [
 		...new Set(
 			forecasts.flatMap(({ prices }) => prices.map(({ month }) => month)),
@@ -2010,15 +2247,23 @@ async function GpuPrices(
 								{change < 0 ? "−" : ""}
 								{Math.abs(change)}%)
 							</p>
-							<PriceChart forecast={forecast} all={forecasts} />
+							<PriceChart
+								forecast={forecast}
+								all={forecasts}
+								earlier={earlier.filter((price) => price.chip === chip)}
+							/>
 						</section>
 					);
 				})}
 			</div>
 			<p class="muted">
 				The line is the expected price and the shaded area is the likely range,
-				from a 25% to a 75% chance. Point at or tap a chart to see a month.
-				Updated {formatDateTime(fetchedAt)}.
+				from a 25% to a 75% chance.{" "}
+				{earlier.length > 0
+					? "The dashed line is what the markets expected a month ago. "
+					: ""}
+				Point at or tap a chart to see a month. Updated{" "}
+				{formatDateTime(fetchedAt)}.
 			</p>
 			<section>
 				<h2>Every month</h2>
@@ -2067,6 +2312,184 @@ async function GpuPrices(
 	);
 }
 
+/** How many days before a release or a deadline forecasts are scored. */
+const leads = [
+	{ days: 30, before: "A month before" },
+	{ days: 14, before: "Two weeks before" },
+	{ days: 7, before: "A week before" },
+];
+
+export const accuracy = Route.get("/accuracy").use((c) => {
+	const load = Promise.all([
+		// The first odds that Rai has are from April 2026.
+		fetchDecidedReleases(new Date("2026-04-01")),
+		getReleaseOdds({ all: true }),
+	]).catch((error) => {
+		console.error(error);
+		skipCache(c);
+		return null;
+	});
+	return (
+		<Page
+			title="Accuracy"
+			description="How Rai’s estimates of AI model release dates compare with what happened, and how often prediction-market odds came true."
+		>
+			<main id="content" class="wide">
+				<header>
+					<h1>Accuracy</h1>
+					<p>How forecasts of AI model releases compared with what happened.</p>
+				</header>
+				<Accuracy load={load} />
+				<footer>
+					<p>
+						Rai began to save its forecasts on January 1, 2027. Earlier ones
+						apply today’s{" "}
+						<methodology.Anchor
+							params={{ method: "prediction-market-release-dates" }}
+						>
+							method
+						</methodology.Anchor>{" "}
+						to Polymarket’s prices on the day, so they are what Rai would have
+						shown, not what it did show.
+					</p>
+					<p>
+						Several deadlines can depend on one release, so these are fewer
+						independent results than the counts suggest. GPU prices and IPO
+						dates are not scored yet, because too few of their markets have
+						settled.
+					</p>
+				</footer>
+			</main>
+		</Page>
+	);
+});
+
+async function Accuracy(props: {
+	load: Promise<[DecidedMarket[], OddsHistory] | null>;
+}) {
+	const loaded = await props.load;
+	if (!loaded) return <p>Past forecasts are temporarily unavailable.</p>;
+
+	const [markets, history] = loaded;
+	const today = new Date().toISOString().slice(0, 10);
+	const odds = [leads[0]!, leads[2]!].map((lead) => ({
+		...lead,
+		score: scoreOdds(markets, history, lead.days, today),
+	}));
+	const scored = scoreDates(
+		markets,
+		history,
+		leads.map(({ days }) => days),
+	);
+	const month = odds[0]!.score;
+	// The charts sit side by side, so they share one height.
+	const levels = Math.max(
+		...leads.flatMap((_, i) =>
+			placeMisses(scored, i).map(({ level }) => level + 1),
+		),
+	);
+	return (
+		<>
+			<section>
+				<h2>Were the odds right?</h2>
+				<p>
+					A deadline with 40% odds should be met 40% of the time.{" "}
+					{month.count > 0
+						? `A month ahead, the odds averaged ${formatProbability(month.odds)} and ${formatProbability(month.happened)} of deadlines were met. ${
+								month.odds - month.happened > 0.05
+									? "Models have shipped later than the markets thought."
+									: month.happened - month.odds > 0.05
+										? "Models have shipped sooner than the markets thought."
+										: "That is about right."
+							}`
+						: ""}
+				</p>
+				<div class="columns">
+					{odds.map(({ before, score }) => (
+						<div>
+							<section>
+								<h3>{before} the deadline</h3>
+								<OddsTable score={score} />
+							</section>
+						</div>
+					))}
+				</div>
+				<p class="muted">
+					The bar is how often the model was out in time. The line across it is
+					the average odds given, so a bar that stops short of its line means
+					the odds were too high. Models that are still not out count too.
+				</p>
+			</section>
+			<section>
+				<h2>How close were the dates?</h2>
+				<p>
+					For models that did ship, this looks back at the date expected before
+					the release. Each dot is a model, placed by how many days off the date
+					was.
+				</p>
+				<div class="misses">
+					{leads.map(({ before }, i) => {
+						const { count, miss, inside, late } = summarizeDates(scored, i);
+						const summary = `Typically ${miss} ${miss === 1 ? "day" : "days"} off. The release fell inside the likely window ${inside} of ${count} times.`;
+						return count > 0 ? (
+							<section>
+								<h3>{before}</h3>
+								<p class="muted">{summary}</p>
+								<MissChart
+									scored={scored}
+									i={i}
+									levels={levels}
+									label={`${before} the release: ${count} models, ${late} of them expected too late. ${summary}`}
+								/>
+							</section>
+						) : null;
+					})}
+				</div>
+				<p class="muted">
+					Left of zero is too early and right is too late. Open dots had no date
+					yet, because the odds stayed under 50%, and count as off by at least
+					the time to their last deadline. Point at or tap a dot for the model.
+					Most misses are late because this view leaves out models that still
+					have not shipped. The odds above include them.
+				</p>
+				<details>
+					<summary>Every release</summary>
+					<div class="table-wrap">
+						<table>
+							<thead>
+								<tr>
+									<th scope="col">Model</th>
+									<th scope="col">Released</th>
+									{leads.map(({ before }) => (
+										<th scope="col">{before}</th>
+									))}
+								</tr>
+							</thead>
+							<tbody>
+								{scored.map(({ name, released, forecasts }) => (
+									<tr>
+										<th scope="row">{name}</th>
+										<td>{formatDate(released)}</td>
+										{forecasts.map((forecast) => (
+											<td>
+												{forecast == null
+													? "—"
+													: forecast.expected
+														? formatDate(forecast.expected)
+														: `After ${formatDate(forecast.lastDeadline)}`}
+											</td>
+										))}
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				</details>
+			</section>
+		</>
+	);
+}
+
 export const methodologies = Route.get("/methodology").use(() => (
 	<Page
 		title="Methodology"
@@ -2104,7 +2527,7 @@ export const methodologies = Route.get("/methodology").use(() => (
 					Release markets ask whether a model will be out by each of several
 					deadlines. The date Rai shows is when those odds reach 50%, assuming
 					they rise steadily from one deadline to the next. If they never reach
-					50%, Rai says so instead of guessing.
+					50%, Rai says so instead of guessing. IPO dates work the same way.
 				</p>
 				<ReleaseFigure />
 				<h2>Prices</h2>
@@ -2119,7 +2542,8 @@ export const methodologies = Route.get("/methodology").use(() => (
 					An exact figure or day is the middle of a range, not a promise. Many
 					of these markets are small, so one trade can move an estimate. Open a
 					company or a model, or follow the link on a GPU price, to see the odds
-					behind it.
+					behind it. The <accuracy.Anchor>accuracy page</accuracy.Anchor>{" "}
+					compares past forecasts with what happened.
 				</p>
 				<h2>In detail</h2>
 			</div>
@@ -2242,12 +2666,19 @@ export const status = Route.get("/api/status").use(async (c) => {
 				: [...problems, "Rai found no GPU rental price markets."],
 		() => ["Rai could not load the GPU rental price markets."],
 	);
+	const ipoCheck = fetchIpoDates().then(
+		({ contracts, problems }) =>
+			contracts.length > 0
+				? problems
+				: [...problems, "Rai found no IPO date markets."],
+		() => ["Rai could not load the IPO date markets."],
+	);
 	const [catalog, recorded, latest] = await Promise.all([
 		getCatalog(),
 		getRecordedCompanies(),
 		getLatestRun(),
 	]).catch(() => []);
-	const gpuProblems = await gpuCheck;
+	const marketProblems = (await Promise.all([gpuCheck, ipoCheck])).flat();
 	if (!catalog || !recorded) {
 		return c.json(
 			{ ok: false, problems: ["Rai could not load its companies."] },
@@ -2255,7 +2686,7 @@ export const status = Route.get("/api/status").use(async (c) => {
 		);
 	}
 
-	const problems = [...catalog.problems, ...gpuProblems];
+	const problems = [...catalog.problems, ...marketProblems];
 	if (!latest || Date.now() - new Date(latest).getTime() > 26 * 3_600_000) {
 		problems.push(
 			`No daily snapshot has been recorded since ${latest ? formatDateTime(latest) : "tracking began"}.`,

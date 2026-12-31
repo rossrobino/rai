@@ -10,6 +10,8 @@ import {
 	type Outcome,
 	type ThresholdObservation,
 } from "@/server/model";
+import { matchRelease, type DecidedMarket } from "@/server/accuracy";
+import { ipoQuestion, ipoSlug, type IpoContract } from "@/server/ipos";
 import { releaseHistory } from "@/server/release-history";
 import {
 	distinctWords,
@@ -18,6 +20,7 @@ import {
 	releaseDeadline,
 	releaseName,
 	releaseNotes,
+	sameRelease,
 	type PastRelease,
 	type ReleaseContract,
 	type ReleaseMarket,
@@ -576,6 +579,69 @@ export async function fetchReleaseMarkets() {
 	};
 }
 
+/**
+ * Reads the odds that companies go public by a date, from events on one company
+ * and from the list of many. Returns null for other events, and throws when a
+ * known kind has changed.
+ */
+export function parseIpoDates(
+	event: Record<string, unknown>,
+	now = new Date(),
+): IpoContract[] | null {
+	const title = optionalText(event.title) ?? "";
+	const list = /^(?:which companies )?IPOs? before \d{4}\?$/i.test(title);
+	if (!list && !/^(?!.* files IPO )[^:]+ IPO by\b/i.test(title)) return null;
+	if (
+		!/\b(?:(?:completes|prices) an initial public offering \(IPO\)|shares are listed on a public securities exchange)/i.test(
+			optionalText(event.description) ?? "",
+		)
+	) {
+		throw new Error(`The rules of “${title}” have changed.`);
+	}
+
+	const url = `https://polymarket.com/event/${text(event.slug, "event slug")}`;
+	const contracts: IpoContract[] = [];
+	for (const market of Array.isArray(event.markets) ? event.markets : []) {
+		if (!isRecord(market) || market.closed === true) continue;
+		const parsed = ipoQuestion(optionalText(market.question) ?? "");
+		if (!parsed) continue;
+		const left = new Date(`${parsed.deadline}T12:00:00Z`).getTime() - +now;
+		if (left < minimumDays * 86_400_000) continue;
+		try {
+			const { bid, ask, rawProbability } = quote(market, title);
+			// Some of these are new and barely traded, so their quotes say little.
+			if ((ask ?? 1) - (bid ?? 0) > 0.25) continue;
+			contracts.push({
+				slug: ipoSlug(companySlug(parsed.name)),
+				name: parsed.name.replace(/\s*\(.*?\)/g, ""),
+				url,
+				deadline: parsed.deadline,
+				rawProbability,
+				bid,
+				ask,
+				volume: number(market.volume),
+			});
+		} catch {
+			// One contract without a usable quote does not hide the others.
+		}
+	}
+	return contracts;
+}
+
+/** Finds the odds that private companies go public by a date. */
+export async function fetchIpoDates() {
+	const contracts: IpoContract[] = [];
+	const problems: string[] = [];
+	for (const event of await fetchTagged(tags.ipos)) {
+		try {
+			contracts.push(...(parseIpoDates(event) ?? []));
+		} catch (error) {
+			problems.push(error instanceof Error ? error.message : String(error));
+		}
+	}
+	return { fetchedAt: new Date().toISOString(), contracts, problems };
+}
+
 /** The final "Yes" price of a settled contract: 1 or 0. */
 function settledPrice(market: Record<string, unknown>) {
 	const yes = strings(market.outcomes).indexOf("Yes");
@@ -661,6 +727,15 @@ const easternDate = new Intl.DateTimeFormat("en-CA", {
 	timeZone: "America/New_York",
 });
 
+/** When a market closed. Polymarket writes "2026-12-11 21:06:38.14407+00". */
+function closedAt(market: Record<string, unknown>) {
+	const time = new Date(
+		(optionalText(market.closedTime) ?? "").replace(" ", "T").slice(0, 19) +
+			"Z",
+	).getTime();
+	return Number.isFinite(time) ? time : null;
+}
+
 /**
  * Reads the release that settled a closed "released on" or "released by" event.
  * The first gives the day. The second only closes once the release is confirmed,
@@ -694,14 +769,7 @@ export function parsePastRelease(event: Record<string, unknown>) {
 		return null;
 	}
 
-	const closed = settled
-		// Polymarket writes "2026-12-11 21:06:38.14407+00".
-		.map(({ closedTime }) =>
-			new Date(
-				(optionalText(closedTime) ?? "").replace(" ", "T").slice(0, 19) + "Z",
-			).getTime(),
-		)
-		.filter(Number.isFinite);
+	const closed = settled.map(closedAt).filter((time) => time != null);
 	return closed.length > 0
 		? {
 				exact: false,
@@ -753,4 +821,63 @@ export async function fetchPastReleases(since: Date) {
 		],
 		releaseHistory,
 	).filter(({ date }) => date >= from);
+}
+
+/** Reads which deadlines of a "released by" event have been decided. */
+export function parseDecided(
+	event: Record<string, unknown>,
+): DecidedMarket | null {
+	const title = optionalText(event.title);
+	const slug = optionalText(event.slug);
+	if (!title || !slug || !/\breleased by\b/i.test(title)) return null;
+
+	const outcomes: DecidedMarket["outcomes"] = [];
+	const releases: number[] = [];
+	for (const market of Array.isArray(event.markets) ? event.markets : []) {
+		if (!isRecord(market) || market.closed !== true) continue;
+		const deadline = releaseDeadline(optionalText(market.question) ?? "");
+		if (!deadline) continue;
+		let happened: boolean;
+		try {
+			happened = settledPrice(market) === 1;
+		} catch {
+			continue;
+		}
+		outcomes.push({ deadline, happened });
+		const closed = closedAt(market);
+		if (happened && closed != null) releases.push(closed);
+	}
+	if (outcomes.length === 0) return null;
+
+	const lab = eventLab(event)?.slug ?? null;
+	const name = releaseName(title);
+	if (releases.length === 0) {
+		return { slug, name, lab, released: null, outcomes };
+	}
+	const date = easternDate.format(Math.min(...releases));
+	const known = lab
+		? matchRelease({ name, lab, date }, releaseHistory, sameRelease)
+		: undefined;
+	return {
+		slug,
+		name: known?.name ?? name,
+		lab,
+		released: known?.date ?? date,
+		outcomes,
+	};
+}
+
+/**
+ * Finds every release market with a decided deadline. Models that are still not
+ * out are included, or only the forecasts that came true would be scored.
+ */
+export async function fetchDecidedReleases(since: Date) {
+	const events = await Promise.all([
+		fetchTagged("ai-releases", { closedSince: since }),
+		fetchTagged("ai-releases"),
+	]);
+	return events
+		.flat()
+		.map(parseDecided)
+		.filter((market) => market != null);
 }
