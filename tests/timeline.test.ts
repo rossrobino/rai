@@ -309,6 +309,9 @@ test("each row is described in words", async () => {
 		/aria-label="OpenAI Sol: last released GPT-6 Sol on Sep 22, 2026; next may be GPT Sol 6\.3\+, around Jan \d+, 2027\."/,
 	);
 	assert.match(markup, /Luna<\/span>\s*<small>\s*Released Sep 22, 2026/);
-	assert.match(markup, /GPT Sol 6\.3\+<\/span>\s*<small>\s*Expected Jan \d+, 2027/);
+	assert.match(
+		markup,
+		/GPT Sol 6\.3\+<\/span>\s*<small>\s*Expected Jan \d+, 2027/,
+	);
 	assert.doesNotMatch(markup, /NaN|undefined/);
 });
