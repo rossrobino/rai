@@ -170,6 +170,24 @@ export function scoreOdds(
 	};
 }
 
+/** Fewer results than this say nothing about a lean. */
+const minimumResults = 20;
+
+/**
+ * Says whether models have shipped later or sooner than the odds implied, or
+ * "neither" when the two are within five points. Null when it is too early.
+ */
+export function oddsLean({
+	count,
+	odds,
+	happened,
+}: Pick<ReturnType<typeof scoreOdds>, "count" | "odds" | "happened">) {
+	if (count < minimumResults) return null;
+	if (odds - happened > 0.05) return "later";
+	if (happened - odds > 0.05) return "sooner";
+	return "neither";
+}
+
 /** Uses the lab's own name and date for a release that a market reported. */
 export function matchRelease(
 	release: PastRelease,
