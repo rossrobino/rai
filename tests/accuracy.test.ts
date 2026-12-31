@@ -5,6 +5,7 @@ import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import {
+	oddsLean,
 	releaseOn,
 	scoreDates,
 	scoreOdds,
@@ -180,4 +181,14 @@ test("accuracy reads every recorded day, and other pages only recent ones", asyn
 	});
 	assert.equal(await read(true), 1);
 	assert.equal(await read(false), 0);
+});
+
+test("the note says which way the odds were wrong, once there is enough", () => {
+	const lean = (odds: number, happened: number, count = 100) =>
+		oddsLean({ odds, happened, count });
+	assert.equal(lean(0.46, 0.31), "later");
+	assert.equal(lean(0.4, 0.5), "sooner");
+	assert.equal(lean(0.42, 0.4), "neither");
+	assert.equal(lean(0.46, 0.31, 19), null);
+	assert.equal(lean(Number.NaN, Number.NaN, 0), null);
 });

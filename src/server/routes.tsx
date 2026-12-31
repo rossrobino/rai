@@ -70,6 +70,7 @@ import {
 	recordReleases,
 } from "@/server/forecasts";
 import {
+	oddsLean,
 	releaseOn,
 	scoreDates,
 	scoreOdds,
@@ -671,12 +672,26 @@ function ReleaseTabs(_: object, c: Context) {
 	);
 }
 
-/** Warns that the odds have run high. The year keeps it true. */
-function ReleaseCaution() {
+/** Says which way the odds have been wrong so far, from the latest scores. */
+async function ReleaseCaution(_: object, c: Context) {
+	const loaded = await loadDecided(c);
+	const lean = loaded
+		? oddsLean(
+				scoreOdds(
+					...loaded,
+					leads[0]!.days,
+					new Date().toISOString().slice(0, 10),
+				),
+			)
+		: null;
 	return (
 		<p class="muted">
-			In 2026, models shipped later than these odds implied.{" "}
-			<accuracy.Anchor>See how accurate they were</accuracy.Anchor>
+			{lean === "neither"
+				? "So far, these odds have been about right. "
+				: lean
+					? `So far, models have shipped ${lean} than these odds implied. `
+					: ""}
+			<accuracy.Anchor>See how accurate past odds were</accuracy.Anchor>
 		</p>
 	);
 }
@@ -2370,8 +2385,11 @@ const leads = [
 	{ days: 7, before: "A week before" },
 ];
 
-export const accuracy = Route.get("/releases/accuracy").use((c) => {
-	const load = Promise.all([
+/** Loads every decided deadline and the odds before it. */
+function loadDecided(
+	c: Context,
+): Promise<[DecidedMarket[], OddsHistory] | null> {
+	return Promise.all([
 		// The first odds that Rai has are from April 2026.
 		fetchDecidedReleases(new Date("2026-04-01")),
 		getReleaseOdds({ all: true }),
@@ -2380,12 +2398,15 @@ export const accuracy = Route.get("/releases/accuracy").use((c) => {
 		skipCache(c);
 		return null;
 	});
+}
+
+export const accuracy = Route.get("/releases/accuracy").use((c) => {
 	return (
 		<ReleasesPage
 			title="Accuracy of AI model release dates"
 			description="How Rai’s estimates of AI model release dates compare with what happened, and how often prediction-market odds came true."
 		>
-			<Accuracy load={load} />
+			<Accuracy load={loadDecided(c)} />
 			<footer>
 				<p>
 					Rai began to save its forecasts on January 1, 2027. Earlier ones apply
@@ -2413,9 +2434,7 @@ export const formerAccuracy = Route.get("/accuracy").use((c) =>
 	c.redirect("/releases/accuracy", 301),
 );
 
-async function Accuracy(props: {
-	load: Promise<[DecidedMarket[], OddsHistory] | null>;
-}) {
+async function Accuracy(props: { load: ReturnType<typeof loadDecided> }) {
 	const loaded = await props.load;
 	if (!loaded) return <p>Past forecasts are temporarily unavailable.</p>;
 
@@ -2431,6 +2450,13 @@ async function Accuracy(props: {
 		leads.map(({ days }) => days),
 	);
 	const month = odds[0]!.score;
+	const lean = oddsLean(month);
+	const verdict =
+		lean === "neither"
+			? "That is about right."
+			: lean
+				? `Models have shipped ${lean} than the markets thought.`
+				: "That is too few to judge them by.";
 	// The charts sit side by side, so they share one height.
 	const levels = Math.max(
 		...leads.flatMap((_, i) =>
@@ -2444,13 +2470,7 @@ async function Accuracy(props: {
 				<p>
 					A deadline with 40% odds should be met 40% of the time.{" "}
 					{month.count > 0
-						? `A month ahead, the odds averaged ${formatProbability(month.odds)} and ${formatProbability(month.happened)} of deadlines were met. ${
-								month.odds - month.happened > 0.05
-									? "Models have shipped later than the markets thought."
-									: month.happened - month.odds > 0.05
-										? "Models have shipped sooner than the markets thought."
-										: "That is about right."
-							}`
+						? `A month ahead, the odds averaged ${formatProbability(month.odds)} and ${formatProbability(month.happened)} of deadlines were met. ${verdict}`
 						: ""}
 				</p>
 				<div class="columns">

@@ -99,7 +99,8 @@ one deadline gets its odds but no date.
 The accuracy page scores past forecasts of AI model releases
 (`src/server/accuracy.ts`). It compares the odds 30 and 7 days before every
 decided deadline with what happened, including models that are still not out, and
-measures how far off the expected dates were for those that shipped.
+measures how far off the expected dates were for those that shipped. The note
+above the chart and the list of releases comes from the same scores.
 
 `src/server/forecast-history.ts` reads the odds of an earlier day. Up to December
 31, 2026 they come from `src/server/forecast-backfill.json`, which
