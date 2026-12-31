@@ -1,4 +1,10 @@
 import {
+	gpuPrice,
+	gpuTitle,
+	type GpuContract,
+	type GpuMarket,
+} from "@/server/gpu-prices";
+import {
 	formatDate,
 	formatMoney,
 	type Outcome,
@@ -568,6 +574,80 @@ export async function fetchReleaseMarkets() {
 			.map(parseRelease)
 			.filter((market): market is ReleaseMarket => market != null),
 	};
+}
+
+/** The final "Yes" price of a settled contract: 1 or 0. */
+function settledPrice(market: Record<string, unknown>) {
+	const yes = strings(market.outcomes).indexOf("Yes");
+	const price = number(strings(market.outcomePrices)[yes]);
+	if (price !== 0 && price !== 1) {
+		throw new Error("The contract closed without a clear result.");
+	}
+	return price;
+}
+
+/** Returns null for other events, and throws when a known kind has changed. */
+export function parseGpuMarket(
+	event: Record<string, unknown>,
+): GpuMarket | null {
+	const title = optionalText(event.title) ?? "";
+	const parsed = gpuTitle(title);
+	if (!parsed) return null;
+	const { chip, label, month } = parsed;
+	if (
+		!optionalText(event.description)?.includes(
+			`average Ornn ${chip} index value in ${label} is above the specified price`,
+		)
+	) {
+		throw new Error(`The rules of “${title}” have changed.`);
+	}
+
+	const contracts: GpuContract[] = [];
+	for (const market of Array.isArray(event.markets) ? event.markets : []) {
+		if (!isRecord(market)) continue;
+		const price = gpuPrice(optionalText(market.question) ?? "");
+		if (price == null) continue;
+		try {
+			contracts.push({
+				price,
+				rawProbability:
+					market.closed === true
+						? settledPrice(market)
+						: quote(market, title).rawProbability,
+			});
+		} catch {
+			// One contract without a usable quote does not hide the others.
+		}
+	}
+	if (contracts.length < 3) {
+		throw new Error(`“${title}” has too few usable prices.`);
+	}
+	return {
+		chip,
+		month,
+		url: `https://polymarket.com/event/${text(event.slug, "event slug")}`,
+		contracts,
+	};
+}
+
+/** Discovers every GPU rental price event, open or settled in the past year. */
+export async function fetchGpuMarkets() {
+	const closedSince = new Date(Date.now() - 365 * 86_400_000);
+	const events = await Promise.all([
+		fetchTagged("ornn"),
+		fetchTagged("ornn", { closedSince }),
+	]);
+	const markets: GpuMarket[] = [];
+	const problems: string[] = [];
+	for (const event of events.flat()) {
+		try {
+			const market = parseGpuMarket(event);
+			if (market) markets.push(market);
+		} catch (error) {
+			problems.push(error instanceof Error ? error.message : String(error));
+		}
+	}
+	return { fetchedAt: new Date().toISOString(), markets, problems };
 }
 
 const easternDate = new Intl.DateTimeFormat("en-CA", {

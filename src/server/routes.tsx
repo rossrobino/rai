@@ -45,6 +45,7 @@ import { getMethod, methods } from "@/server/methods";
 import {
 	fetchLadder,
 	fetchPastReleases,
+	fetchGpuMarkets,
 	fetchReleaseMarkets,
 	fetchTargets,
 } from "@/server/polymarket";
@@ -59,6 +60,12 @@ import {
 } from "@/server/releases";
 import { roadmapItems, shipped, type RoadmapItem } from "@/server/roadmap";
 import { Timeline, timelineStart } from "@/server/timeline";
+import { formatRange, PriceChart } from "@/server/price-chart";
+import {
+	forecastGpuPrices,
+	formatGpuPrice,
+	formatMonth,
+} from "@/server/gpu-prices";
 import { Facts, Layout, Mark } from "@/server/ui";
 
 const units = {
@@ -96,6 +103,7 @@ function Navigation(_: object, c: Context) {
 				<releases.Anchor aria-current={current("/releases")}>
 					Releases
 				</releases.Anchor>
+				<gpus.Anchor aria-current={current("/gpus")}>GPUs</gpus.Anchor>
 				<methodologies.Anchor aria-current={current("/methodology")}>
 					Methodology
 				</methodologies.Anchor>
@@ -231,6 +239,14 @@ export const home = Route.get("/").use(() => (
 							labs may ship
 						</small>
 					</releases.Anchor>
+				</li>
+				<li>
+					<gpus.Anchor>
+						GPU rental prices
+						<small>
+							What renting an AI chip like the Nvidia H100 may cost, by month
+						</small>
+					</gpus.Anchor>
 				</li>
 			</ul>
 		</main>
@@ -1867,10 +1883,151 @@ function MethodSources(props: { method: string }) {
 	);
 }
 
+export const gpus = Route.get("/gpus").use(() => {
+	// Not awaited, so the page starts to arrive while the markets load.
+	const load = loadGpuPrices();
+	return (
+		<Page
+			title="GPU rental prices"
+			description="What it may cost to rent an Nvidia H100, H200, B200, or B300 in the coming months, estimated from prediction-market prices."
+		>
+			<main id="content" class="wide">
+				<header>
+					<h1>GPU rental prices</h1>
+					<p>
+						What an hour on an AI chip may cost, estimated from
+						prediction-market prices.
+					</p>
+				</header>
+				<GpuPrices load={load} />
+				<footer>
+					<p>
+						Each price is the average for a month, for one GPU for one hour. The
+						average is as likely to be above it as below.{" "}
+						<methodology.Anchor
+							params={{ method: "prediction-market-gpu-prices" }}
+						>
+							How prices are estimated
+						</methodology.Anchor>
+					</p>
+					<p>
+						Markets settle on the{" "}
+						<a href="https://data.ornn.com" target="_blank" rel="noreferrer">
+							Ornn Compute Price Index
+						</a>
+						, which also has today’s prices.
+					</p>
+				</footer>
+			</main>
+		</Page>
+	);
+});
+
+async function loadGpuPrices() {
+	const loaded = await fetchGpuMarkets().catch((error) => {
+		console.error(error);
+		return null;
+	});
+	const forecasts = forecastGpuPrices(loaded?.markets ?? []);
+	return loaded && forecasts.length > 0
+		? { forecasts, fetchedAt: loaded.fetchedAt }
+		: null;
+}
+
+async function GpuPrices(
+	props: { load: ReturnType<typeof loadGpuPrices> },
+	c: Context,
+) {
+	const loaded = await props.load;
+	if (!loaded) {
+		skipCache(c);
+		return <p>GPU price markets are temporarily unavailable.</p>;
+	}
+
+	const { forecasts, fetchedAt } = loaded;
+	const months = [
+		...new Set(
+			forecasts.flatMap(({ prices }) => prices.map(({ month }) => month)),
+		),
+	].sort();
+	return (
+		<>
+			<div class="prices">
+				{forecasts.map((forecast) => {
+					const { chip, current, last } = forecast;
+					const change = Math.round((last.median / current.median - 1) * 100);
+					return (
+						<section>
+							<h2>{chip}</h2>
+							<p class="muted">
+								{formatGpuPrice(current.median)} in{" "}
+								{formatMonth(current.month, "long")},{" "}
+								{formatGpuPrice(last.median)} by{" "}
+								{formatMonth(last.month, "long")} ({change > 0 ? "+" : ""}
+								{change < 0 ? "−" : ""}
+								{Math.abs(change)}%)
+							</p>
+							<PriceChart forecast={forecast} all={forecasts} />
+						</section>
+					);
+				})}
+			</div>
+			<p class="muted">
+				The line is the expected price and the shaded area is the likely range,
+				from a 25% to a 75% chance. Point at or tap a chart to see a month.
+				Updated {formatDateTime(fetchedAt)}.
+			</p>
+			<section>
+				<h2>Every month</h2>
+				<div class="table-wrap">
+					<table class="price-table">
+						<thead>
+							<tr>
+								<th scope="col">Chip</th>
+								{months.map((month) => (
+									<th scope="col">{formatMonth(month)}</th>
+								))}
+							</tr>
+						</thead>
+						<tbody>
+							{forecasts.map(({ chip, prices }) => (
+								<tr>
+									<th scope="row">{chip}</th>
+									{months.map((month) => {
+										const price = prices.find((price) => price.month === month);
+										return (
+											<td>
+												{price ? (
+													<>
+														<a
+															href={price.url}
+															target="_blank"
+															rel="noreferrer"
+														>
+															{formatGpuPrice(price.median)}
+														</a>{" "}
+														<small>{formatRange(price)}</small>
+													</>
+												) : (
+													"—"
+												)}
+											</td>
+										);
+									})}
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+			</section>
+		</>
+	);
+}
+
 export const methodologies = Route.get("/methodology").use(() => (
 	<Page
 		title="Methodology"
-		description="How Rai turns prediction-market odds into company values and AI model release dates."
+		description="How Rai turns prediction-market odds into company values, AI model release dates, and GPU rental prices."
 	>
 		<main id="content">
 			<header>
@@ -1882,8 +2039,8 @@ export const methodologies = Route.get("/methodology").use(() => (
 					Every estimate starts with a price. A Polymarket share that pays $1 if
 					something happens and trades at 40¢ puts the chance at about 40%. One
 					price answers one yes-or-no question. Rai reads many of them about the
-					same company or model, and finds the value or date that fits. The
-					drawings below use made-up odds.
+					same company, model, or chip, and finds the value or date that fits.
+					The drawings below use made-up odds.
 				</p>
 				<h2>Values</h2>
 				<p>
@@ -1907,11 +2064,19 @@ export const methodologies = Route.get("/methodology").use(() => (
 					50%, Rai says so instead of guessing.
 				</p>
 				<ReleaseFigure />
+				<h2>Prices</h2>
+				<p>
+					Markets on GPU rental prices ask whether a month’s average will be
+					above each of several levels. The price Rai shows is where those odds
+					cross 50%, so the average is as likely to land above it as below. Each
+					month is worked out on its own.
+				</p>
 				<h2>Precision</h2>
 				<p>
 					An exact figure or day is the middle of a range, not a promise. Many
 					of these markets are small, so one trade can move an estimate. Open a
-					company or a model to see the odds behind it.
+					company or a model, or follow the link on a GPU price, to see the odds
+					behind it.
 				</p>
 				<h2>In detail</h2>
 			</div>
@@ -2027,11 +2192,19 @@ export const health = Route.get("/health").use((c) => {
 export const status = Route.get("/api/status").use(async (c) => {
 	expose(c.res.headers);
 	c.res.headers.set("Cache-Control", "private, no-store");
+	const gpuCheck = fetchGpuMarkets().then(
+		({ markets, problems }) =>
+			forecastGpuPrices(markets).length > 0
+				? problems
+				: [...problems, "Rai found no GPU rental price markets."],
+		() => ["Rai could not load the GPU rental price markets."],
+	);
 	const [catalog, recorded, latest] = await Promise.all([
 		getCatalog(),
 		getRecordedCompanies(),
 		getLatestRun(),
 	]).catch(() => []);
+	const gpuProblems = await gpuCheck;
 	if (!catalog || !recorded) {
 		return c.json(
 			{ ok: false, problems: ["Rai could not load its companies."] },
@@ -2039,7 +2212,7 @@ export const status = Route.get("/api/status").use(async (c) => {
 		);
 	}
 
-	const problems = [...catalog.problems];
+	const problems = [...catalog.problems, ...gpuProblems];
 	if (!latest || Date.now() - new Date(latest).getTime() > 26 * 3_600_000) {
 		problems.push(
 			`No daily snapshot has been recorded since ${latest ? formatDateTime(latest) : "tracking began"}.`,

@@ -17,6 +17,7 @@ test("every method has an active provider", () => {
 		"prediction-market-ipo",
 		"prediction-market-valuation-thresholds",
 		"prediction-market-release-dates",
+		"prediction-market-gpu-prices",
 	]) {
 		assert.deepEqual(
 			getMethodProviders(method).map(({ id, status }) => [id, status]),
