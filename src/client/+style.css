@@ -401,20 +401,25 @@
 		gap: var(--size-4);
 		justify-content: space-between;
 
-		:is([role="group"], [role="radiogroup"]) {
+		&.tabs {
+			justify-content: start;
+		}
+
+		[role="group"] {
 			display: flex;
 			gap: var(--size-3);
 		}
 
-		:is(button, label) {
+		:is(button, a) {
 			background: none;
 			block-size: auto;
 			color: var(--muted);
 			cursor: pointer;
 			font-size: var(--font-size-1);
 			padding: var(--size-1) 0;
+			text-decoration: none;
 
-			&:is([aria-pressed="true"], :has(:checked)) {
+			&:is([aria-pressed="true"], [aria-current]) {
 				color: var(--foreground);
 				text-decoration: underline;
 				text-underline-offset: 4px;
@@ -422,14 +427,14 @@
 		}
 	}
 
-	/* One of two views of the same page, chosen in its toolbar. */
+	/* One of the views of a page, chosen in its toolbar. */
 	.view {
 		display: grid;
 		gap: var(--size-6);
 		grid-template-columns: minmax(0, 1fr);
 	}
 
-	.toolbar + .view {
+	.toolbar ~ .view {
 		margin-block-start: calc(var(--size-3) * -1);
 	}
 
@@ -592,34 +597,6 @@
 	.price-table small {
 		color: var(--muted);
 		display: block;
-	}
-
-	main:has([value="chart"]:checked) > #list,
-	main:has([value="list"]:checked) > #chart {
-		display: none;
-	}
-
-	.toolbar label {
-		font-weight: 400;
-		position: relative;
-
-		&:has(:focus-visible) {
-			outline: 2px solid var(--muted);
-			outline-offset: 2px;
-		}
-
-		input {
-			appearance: none;
-			block-size: 100%;
-			border: 0;
-			cursor: pointer;
-			inline-size: 100%;
-			inset: 0;
-			margin: 0;
-			opacity: 0;
-			padding: 0;
-			position: absolute;
-		}
 	}
 
 	.history-chart {
