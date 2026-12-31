@@ -33,7 +33,7 @@ const result = RoadmapSchema.parse([
 		summary:
 			"Measure how close each estimate came to what later happened: financings, tender offers, IPOs, and model releases.",
 		points: [
-			"Release dates are scored on the accuracy page. Add GPU prices and IPO dates as their markets settle.",
+			"Release dates are scored under Releases. Add GPU prices and IPO dates as their markets settle.",
 			"Define comparable reference outcomes and preserve the model version used for every forecast.",
 			"Compare IPO-ladder and valuation-target errors out of sample rather than assuming equal accuracy.",
 			"Replace judgment-based weights only after the evidence is large enough to support calibration.",

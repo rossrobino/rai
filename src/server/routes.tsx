@@ -129,9 +129,6 @@ function Navigation(_: object, c: Context) {
 					Releases
 				</releases.Anchor>
 				<gpus.Anchor aria-current={current("/gpus")}>GPUs</gpus.Anchor>
-				<accuracy.Anchor aria-current={current("/accuracy")}>
-					Accuracy
-				</accuracy.Anchor>
 				<methodologies.Anchor aria-current={current("/methodology")}>
 					Methodology
 				</methodologies.Anchor>
@@ -264,7 +261,7 @@ export const home = Route.get("/").use(() => (
 						AI model releases
 						<small>
 							When the next models from OpenAI, Anthropic, Google, and other
-							labs may ship
+							labs may ship, and how accurate past dates were
 						</small>
 					</releases.Anchor>
 				</li>
@@ -275,12 +272,6 @@ export const home = Route.get("/").use(() => (
 							What renting an AI chip like the Nvidia H100 may cost, by month
 						</small>
 					</gpus.Anchor>
-				</li>
-				<li>
-					<accuracy.Anchor>
-						Accuracy
-						<small>How past forecasts compared with what happened</small>
-					</accuracy.Anchor>
 				</li>
 			</ul>
 		</main>
@@ -625,18 +616,14 @@ async function CompanyList(
 	);
 }
 
-export const releases = Route.get("/releases").use((c) => {
-	const upcoming = loadReleases();
-	const past = fetchPastReleases(timelineStart()).catch((error) => {
-		console.error(error);
-		skipCache(c);
-		return releaseHistory;
-	});
+/** The page around the three views of releases. */
+function ReleasesPage(props: {
+	title: string;
+	description: string;
+	children: JSX.Element;
+}) {
 	return (
-		<Page
-			title="AI model release dates"
-			description="Expected release dates for the next AI models from Anthropic, OpenAI, Google, SpaceXAI, Meta, and other labs, derived from prediction-market prices."
-		>
+		<Page title={props.title} description={props.description}>
 			<main id="content" class="wide">
 				<header>
 					<h1>AI model releases</h1>
@@ -645,45 +632,109 @@ export const releases = Route.get("/releases").use((c) => {
 						prices.
 					</p>
 				</header>
-				<ReleaseViews />
-				<div class="view" id="chart">
-					<ReleaseTimeline upcoming={upcoming} past={past} />
-				</div>
-				<div class="view" id="list">
-					<ReleaseList load={upcoming} history={loadReleaseOdds(c)} />
-					<PastReleases load={past} />
-				</div>
-				<footer>
-					<p>
-						The date is when the market’s odds of a release reach 50%.{" "}
-						<methodology.Anchor
-							params={{ method: "prediction-market-release-dates" }}
-						>
-							How dates are estimated
-						</methodology.Anchor>{" "}
-						· <accuracy.Anchor>How accurate they have been</accuracy.Anchor>
-					</p>
-					<p>
-						+ That version or any higher one counts. * Wide bid–ask spread, so
-						the date is less reliable.
-					</p>
-				</footer>
+				<ReleaseTabs />
+				{props.children}
 			</main>
 		</Page>
 	);
-});
+}
 
-/** Switches between the chart and the list. Agents get both, one after another. */
-function ReleaseViews() {
-	const views = ["Chart", "List"].map(
-		(name, i) =>
-			`<label><input type="radio" name="view" value="${name.toLowerCase()}"${i === 0 ? " checked" : ""}>${name}</label>`,
+function ReleaseTabs(_: object, c: Context) {
+	const current = (path: string) =>
+		c.url.pathname === path ? "page" : undefined;
+	return (
+		<>
+			<nav class="toolbar tabs" aria-label="Releases">
+				<releases.Anchor aria-current={current("/releases")}>
+					Chart
+				</releases.Anchor>{" "}
+				<releaseList.Anchor aria-current={current("/releases/list")}>
+					List
+				</releaseList.Anchor>{" "}
+				<accuracy.Anchor aria-current={current("/releases/accuracy")}>
+					Accuracy
+				</accuracy.Anchor>
+			</nav>
+			{/* Browsers that can will load a tab as soon as it is pointed at. */}
+			{Render.raw({
+				markup: `<script type="speculationrules">${JSON.stringify({
+					prefetch: [
+						{
+							where: { selector_matches: ".tabs a:not([aria-current])" },
+							eagerness: "moderate",
+						},
+					],
+				})}</script>`,
+				markdown: "",
+			})}
+		</>
 	);
-	return Render.raw({
-		markup: `<div class="toolbar"><div role="radiogroup" aria-label="View">${views.join("")}</div></div>`,
-		markdown: "",
+}
+
+/** Warns that the odds have run high. The year keeps it true. */
+function ReleaseCaution() {
+	return (
+		<p class="muted">
+			In 2026, models shipped later than these odds implied.{" "}
+			<accuracy.Anchor>See how accurate they were</accuracy.Anchor>
+		</p>
+	);
+}
+
+function ReleaseNotes() {
+	return (
+		<footer>
+			<p>
+				The date is when the market’s odds of a release reach 50%.{" "}
+				<methodology.Anchor
+					params={{ method: "prediction-market-release-dates" }}
+				>
+					How dates are estimated
+				</methodology.Anchor>
+			</p>
+			<p>
+				+ That version or any higher one counts. * Wide bid–ask spread, so the
+				date is less reliable.
+			</p>
+		</footer>
+	);
+}
+
+/** Loads past releases, or only those kept in the code if markets are down. */
+function loadPastReleases(c: Context) {
+	return fetchPastReleases(timelineStart()).catch((error) => {
+		console.error(error);
+		skipCache(c);
+		return releaseHistory;
 	});
 }
+
+export const releases = Route.get("/releases").use((c) => (
+	<ReleasesPage
+		title="AI model release dates"
+		description="Expected release dates for the next AI models from Anthropic, OpenAI, Google, SpaceXAI, Meta, and other labs, derived from prediction-market prices."
+	>
+		<div class="view">
+			<ReleaseCaution />
+			<ReleaseTimeline upcoming={loadReleases()} past={loadPastReleases(c)} />
+		</div>
+		<ReleaseNotes />
+	</ReleasesPage>
+));
+
+export const releaseList = Route.get("/releases/list").use((c) => (
+	<ReleasesPage
+		title="List of AI model release dates"
+		description="The next AI models in order of expected release, with the odds by each deadline, and every release since January 2026."
+	>
+		<div class="view">
+			<ReleaseCaution />
+			<ReleaseList load={loadReleases()} history={loadReleaseOdds(c)} />
+			<PastReleases load={loadPastReleases(c)} />
+		</div>
+		<ReleaseNotes />
+	</ReleasesPage>
+));
 
 /** Loads the past odds of every model, or nothing if they cannot be read. */
 function loadReleaseOdds(c: Context) {
@@ -2319,7 +2370,7 @@ const leads = [
 	{ days: 7, before: "A week before" },
 ];
 
-export const accuracy = Route.get("/accuracy").use((c) => {
+export const accuracy = Route.get("/releases/accuracy").use((c) => {
 	const load = Promise.all([
 		// The first odds that Rai has are from April 2026.
 		fetchDecidedReleases(new Date("2026-04-01")),
@@ -2330,39 +2381,37 @@ export const accuracy = Route.get("/accuracy").use((c) => {
 		return null;
 	});
 	return (
-		<Page
-			title="Accuracy"
+		<ReleasesPage
+			title="Accuracy of AI model release dates"
 			description="How Rai’s estimates of AI model release dates compare with what happened, and how often prediction-market odds came true."
 		>
-			<main id="content" class="wide">
-				<header>
-					<h1>Accuracy</h1>
-					<p>How forecasts of AI model releases compared with what happened.</p>
-				</header>
-				<Accuracy load={load} />
-				<footer>
-					<p>
-						Rai began to save its forecasts on January 1, 2027. Earlier ones
-						apply today’s{" "}
-						<methodology.Anchor
-							params={{ method: "prediction-market-release-dates" }}
-						>
-							method
-						</methodology.Anchor>{" "}
-						to Polymarket’s prices on the day, so they are what Rai would have
-						shown, not what it did show.
-					</p>
-					<p>
-						Several deadlines can depend on one release, so these are fewer
-						independent results than the counts suggest. GPU prices and IPO
-						dates are not scored yet, because too few of their markets have
-						settled.
-					</p>
-				</footer>
-			</main>
-		</Page>
+			<Accuracy load={load} />
+			<footer>
+				<p>
+					Rai began to save its forecasts on January 1, 2027. Earlier ones apply
+					today’s{" "}
+					<methodology.Anchor
+						params={{ method: "prediction-market-release-dates" }}
+					>
+						method
+					</methodology.Anchor>{" "}
+					to Polymarket’s prices on the day, so they are what Rai would have
+					shown, not what it did show.
+				</p>
+				<p>
+					Several deadlines can depend on one release, so these are fewer
+					independent results than the counts suggest. GPU prices and IPO dates
+					are not scored yet, because too few of their markets have settled.
+				</p>
+			</footer>
+		</ReleasesPage>
 	);
 });
+
+/** The former address of the accuracy page. */
+export const formerAccuracy = Route.get("/accuracy").use((c) =>
+	c.redirect("/releases/accuracy", 301),
+);
 
 async function Accuracy(props: {
 	load: Promise<[DecidedMarket[], OddsHistory] | null>;

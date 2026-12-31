@@ -211,7 +211,7 @@ metadata where numeric valuation data is returned.
 
 ## Routes
 
-- `/` — links to the valuations, releases, GPU, and accuracy pages
+- `/` — links to the valuations, releases, and GPU pages
 - `/valuations` — the Rai Index chart beside the current estimate for every
   company
 - `/dashboard` — redirects to `/valuations`
@@ -227,8 +227,10 @@ metadata where numeric valuation data is returned.
 - `/methodology` — how values, dates, and prices are estimated, and every method
 - `/methodology/:method` — build-time-rendered methodology document
 - `/releases` — a chart of past and expected AI model releases for each lab, and
-  a list of the expected dates in order, as two tabs
-- `/accuracy` — how past forecasts of AI model releases compared with what happened
+  tabs that link to the two pages below
+- `/releases/list` — the expected dates in order, and a table of past releases
+- `/releases/accuracy` — how past forecasts compared with what happened
+- `/accuracy` — redirects to `/releases/accuracy`
 - `/gpus` — a chart of the expected rental price of each chip by month, and a
   table of every month
 - `/roadmap` — what may come next and what has shipped, both edited by hand in

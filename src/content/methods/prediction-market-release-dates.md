@@ -55,7 +55,7 @@ IPO quotes wider than 25 percentage points are left out. Some of these markets h
 
 ## Limitations
 
-- In 2026, models shipped later than these odds implied. Rai shows the market’s view without correcting for that. The [accuracy page](/accuracy) compares past forecasts with what happened.
+- In 2026, models shipped later than these odds implied. Rai shows the market’s view without correcting for that. The [accuracy page](/releases/accuracy) compares past forecasts with what happened.
 
 - Many of these markets are small, so a single trade can move a date.
 - Releases often cluster around events, so the true chance does not rise in a straight line.
