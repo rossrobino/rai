@@ -29,6 +29,7 @@ const result = Schema.array(ProviderSchema).parse([
 			"prediction-market-ipo",
 			"prediction-market-valuation-thresholds",
 			"prediction-market-release-dates",
+			"prediction-market-gpu-prices",
 		],
 	},
 ]);

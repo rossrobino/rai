@@ -473,6 +473,68 @@
 		}
 	}
 
+	/* One chart for each chip. */
+	.prices {
+		display: grid;
+		gap: var(--size-6) var(--size-8);
+		grid-template-columns: minmax(0, 1fr);
+
+		> section {
+			display: grid;
+			gap: var(--size-1);
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		@container page (min-width: 46rem) {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	.price-chart {
+		position: relative;
+
+		/* The months divide the width, so the closest one is always named. */
+		.target {
+			inset-block: 0;
+			outline: none;
+			position: absolute;
+
+			&::before {
+				border-inline-start: 1px dashed var(--muted);
+				content: "";
+				inset-block: 30px 24px;
+				inset-inline-start: var(--x);
+				position: absolute;
+			}
+
+			> .tip {
+				inset-block-end: calc(var(--y) + 9px);
+				inset-inline: var(--x) auto;
+				z-index: 1;
+			}
+
+			&.early > .tip {
+				transform: translateX(-12px);
+			}
+
+			&.late > .tip {
+				transform: translateX(calc(12px - 100%));
+			}
+
+			&:not(:hover, :focus) {
+				&::before,
+				> .tip {
+					display: none;
+				}
+			}
+		}
+	}
+
+	.price-table small {
+		color: var(--muted);
+		display: block;
+	}
+
 	main:has([value="chart"]:checked) > #list,
 	main:has([value="list"]:checked) > #chart {
 		display: none;
@@ -835,7 +897,8 @@
 			column-gap: var(--size-3);
 
 			nav {
-				gap: var(--size-3);
+				flex-wrap: wrap;
+				gap: var(--size-1) var(--size-3);
 			}
 		}
 

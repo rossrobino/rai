@@ -80,9 +80,9 @@ const result = RoadmapSchema.parse([
 		id: "more-estimates",
 		stage: "coverage",
 		status: "candidate",
-		title: "Estimate more than values and release dates",
+		title: "Estimate more kinds of questions",
 		summary:
-			"Apply the same methods to other questions that markets price at several levels or deadlines.",
+			"Apply the same methods to other questions that markets price at several levels or deadlines, as Rai now does for GPU rental prices.",
 		points: [
 			"Prefer questions with a complete set of outcomes, clear rules, and enough trading to mean something.",
 			"Document the method for each new kind of estimate before publishing it.",
@@ -140,6 +140,12 @@ export type RoadmapItem = (typeof roadmapItems)[number];
 /** What Rai has shipped, latest first, dated by when it went live. */
 export const shipped: Array<{ date: string; title: string; summary: string }> =
 	[
+		{
+			date: "2026-12-31",
+			title: "GPU rental prices",
+			summary:
+				"What an hour on an AI chip may cost, month by month, with a likely range.",
+		},
 		{
 			date: "2026-12-30",
 			title: "A row for every line of models",

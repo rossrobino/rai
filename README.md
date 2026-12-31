@@ -1,12 +1,12 @@
 # Rai
 
 [Rai](https://rai.robino.dev) is an open-source site that turns prediction-market
-odds into plain estimates. It covers what private companies are worth and when
-the next AI models will ship.
+odds into plain estimates. It covers what private companies are worth, when the
+next AI models will ship, and what it will cost to rent an AI chip.
 
 All of its odds come from one source, Polymarket. Rai stores one valuation of
 each company a day in Turso, so changes can be followed over time. Release dates
-are not stored yet.
+and GPU prices are not stored yet.
 
 ## What Rai calculates
 
@@ -77,6 +77,15 @@ often name the previous model and its date, and settled markets give the rest.
 The timeline shows each lab on one line, which opens to a row for each line of
 models, such as Opus or Astra. A
 model from a line that is not in `src/server/releases.ts` gets a new row.
+
+### GPU rental prices
+
+The GPU page estimates the average hourly rental price of each chip by month. It
+discovers Polymarket’s “average rental price” events through the `ornn` tag, so
+new chips and months appear without configuration. `src/server/gpu-prices.ts`
+reads the price where the odds cross 50%, and a likely range from 25% to 75%.
+Past months stay for a year once their markets settle. `/api/status` reports an
+event whose rules have changed.
 
 ## Stack
 
@@ -176,7 +185,7 @@ metadata where numeric valuation data is returned.
 
 ## Routes
 
-- `/` — links to the valuations and releases pages
+- `/` — links to the valuations, releases, and GPU pages
 - `/valuations` — the Rai Index chart beside the current estimate for every
   company
 - `/dashboard` — redirects to `/valuations`
@@ -189,10 +198,12 @@ metadata where numeric valuation data is returned.
 - `/api/companies/:name/methods/:method` — current method calculation as JSON
 - `/api/cron/snapshot-valuations` — authenticated daily history writer
 - `/api/status` — uncached health of the market data and daily snapshot
-- `/methodology` — how values and dates are estimated, and every method
+- `/methodology` — how values, dates, and prices are estimated, and every method
 - `/methodology/:method` — build-time-rendered methodology document
 - `/releases` — a chart of past and expected AI model releases for each lab, and
   a list of the expected dates in order, as two tabs
+- `/gpus` — a chart of the expected rental price of each chip by month, and a
+  table of every month
 - `/roadmap` — what may come next and what has shipped, both edited by hand in
   `src/server/roadmap.ts`
 
@@ -200,7 +211,7 @@ All internal links use OVR route anchors.
 
 On wide screens the navigation sits to the left of the page, and on narrow ones
 above it. Pages of text keep a readable width. A page whose `main` has the `wide`
-class, such as `/valuations` and `/releases`, uses the whole width.
+class, such as `/valuations`, `/releases`, and `/gpus`, uses the whole width.
 
 ## Data model and runtime behavior
 
