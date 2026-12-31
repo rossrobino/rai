@@ -141,6 +141,7 @@ test("only dated model release events from known labs are kept", async () => {
 			name: "Fable 5.3+",
 			lab: "anthropic",
 			url: "https://polymarket.com/event/fable",
+			waiting: false,
 			contracts: [
 				{
 					deadline: "2027-01-31",

@@ -48,6 +48,8 @@ import {
 	fetchDecidedReleases,
 	fetchGpuMarkets,
 	fetchIpoDates,
+	fetchPastProducts,
+	fetchProductMarkets,
 	fetchReleaseMarkets,
 	fetchTargets,
 } from "@/server/polymarket";
@@ -58,6 +60,7 @@ import {
 	estimateRelease,
 	labs,
 	type PastRelease,
+	type ReleaseMarket,
 	type Release,
 } from "@/server/releases";
 import { roadmapItems, shipped, type RoadmapItem } from "@/server/roadmap";
@@ -69,6 +72,7 @@ import {
 	recordGpuPrices,
 	recordReleases,
 } from "@/server/forecasts";
+import { makers, productHistory } from "@/server/products";
 import {
 	oddsLean,
 	releaseOn,
@@ -259,10 +263,10 @@ export const home = Route.get("/").use(() => (
 				</li>
 				<li>
 					<releases.Anchor>
-						AI model releases
+						AI model and product releases
 						<small>
-							When the next models from OpenAI, Anthropic, Google, and other
-							labs may ship, and how accurate past dates were
+							When the next models from OpenAI and Anthropic, and products like
+							Tesla’s Optimus, may ship
 						</small>
 					</releases.Anchor>
 				</li>
@@ -627,10 +631,10 @@ function ReleasesPage(props: {
 		<Page title={props.title} description={props.description}>
 			<main id="content" class="wide">
 				<header>
-					<h1>AI model releases</h1>
+					<h1>Releases</h1>
 					<p>
-						When the next models may ship, estimated from prediction-market
-						prices.
+						When the next AI models and products may ship, estimated from
+						prediction-market prices.
 					</p>
 				</header>
 				<ReleaseTabs />
@@ -689,7 +693,7 @@ async function ReleaseCaution(_: object, c: Context) {
 			{lean === "neither"
 				? "So far, these odds have been about right. "
 				: lean
-					? `So far, models have shipped ${lean} than these odds implied. `
+					? `So far, AI models have shipped ${lean} than these odds implied. `
 					: ""}
 			<accuracy.Anchor>See how accurate past odds were</accuracy.Anchor>
 		</p>
@@ -726,12 +730,17 @@ function loadPastReleases(c: Context) {
 
 export const releases = Route.get("/releases").use((c) => (
 	<ReleasesPage
-		title="AI model release dates"
-		description="Expected release dates for the next AI models from Anthropic, OpenAI, Google, SpaceXAI, Meta, and other labs, derived from prediction-market prices."
+		title="AI model and product release dates"
+		description="Expected release dates for the next AI models from Anthropic, OpenAI, Google, SpaceXAI, Meta, and other labs, and for products such as Tesla’s Optimus, derived from prediction-market prices."
 	>
 		<div class="view">
 			<ReleaseCaution />
-			<ReleaseTimeline upcoming={loadReleases()} past={loadPastReleases(c)} />
+			<ReleaseTimeline
+				upcoming={loadReleases(c)}
+				past={loadPastReleases(c)}
+				products={loadProducts(c)}
+				pastProducts={loadPastProducts(c)}
+			/>
 		</div>
 		<ReleaseNotes />
 	</ReleasesPage>
@@ -739,13 +748,20 @@ export const releases = Route.get("/releases").use((c) => (
 
 export const releaseList = Route.get("/releases/list").use((c) => (
 	<ReleasesPage
-		title="List of AI model release dates"
-		description="The next AI models in order of expected release, with the odds by each deadline, and every release since January 2026."
+		title="List of AI model and product release dates"
+		description="The next AI models and products in order of expected release, with the odds by each deadline, and past releases since January 2026."
 	>
 		<div class="view">
 			<ReleaseCaution />
-			<ReleaseList load={loadReleases()} history={loadReleaseOdds(c)} />
-			<PastReleases load={loadPastReleases(c)} />
+			<ReleaseList
+				models={loadReleases(c)}
+				products={loadProducts(c)}
+				history={loadReleaseOdds(c)}
+			/>
+			<PastReleases
+				models={loadPastReleases(c)}
+				products={loadPastProducts(c)}
+			/>
 		</div>
 		<ReleaseNotes />
 	</ReleasesPage>
@@ -760,32 +776,88 @@ function loadReleaseOdds(c: Context) {
 	});
 }
 
-/** Loads every open release estimate in chronological order. */
-async function loadReleases() {
-	const loaded = await fetchReleaseMarkets().catch(() => null);
-	const all = (loaded?.markets ?? [])
-		.map((market) => estimateRelease(market))
-		.filter((release): release is Release => release != null)
-		.sort(compareReleases);
-	return loaded && all.length > 0
-		? { releases: all, fetchedAt: loaded.fetchedAt }
-		: null;
+/** Puts the estimates in order of date and names those without odds yet. */
+function sortReleases(loaded: { markets: ReleaseMarket[]; fetchedAt: string }) {
+	const estimates = loaded.markets.map((market) => ({
+		market,
+		release: estimateRelease(market),
+	}));
+	return {
+		releases: estimates
+			.flatMap(({ release }) => release ?? [])
+			.sort(compareReleases),
+		waiting: estimates.flatMap(({ market, release }) =>
+			!release && market.waiting ? market : [],
+		),
+		fetchedAt: loaded.fetchedAt,
+	};
+}
+
+type Upcoming = ReturnType<typeof sortReleases>;
+
+/** Loads every open model release estimate in order, or null on failure. */
+async function loadReleases(c: Context): Promise<Upcoming | null> {
+	const loaded = await fetchReleaseMarkets().catch((error) => {
+		console.error(error);
+		return null;
+	});
+	const upcoming = loaded ? sortReleases(loaded) : null;
+	if (upcoming && upcoming.releases.length > 0) return upcoming;
+	skipCache(c);
+	return null;
+}
+
+/** Loads every open product release estimate in order, or null on failure. */
+async function loadProducts(c: Context): Promise<Upcoming | null> {
+	return fetchProductMarkets().then(sortReleases, (error) => {
+		console.error(error);
+		skipCache(c);
+		return null;
+	});
+}
+
+/** Loads past products, or only those kept in the code if markets are down. */
+function loadPastProducts(c: Context) {
+	return fetchPastProducts(timelineStart()).catch((error) => {
+		console.error(error);
+		skipCache(c);
+		return productHistory;
+	});
 }
 
 async function ReleaseTimeline(props: {
-	upcoming: ReturnType<typeof loadReleases>;
+	upcoming: Promise<Upcoming | null>;
 	past: Promise<PastRelease[]>;
+	products: Promise<Upcoming | null>;
+	pastProducts: Promise<PastRelease[]>;
 }) {
-	const [upcoming, past] = await Promise.all([props.upcoming, props.past]);
-	return <Timeline past={past} upcoming={upcoming?.releases ?? []} />;
+	const [upcoming, past, products, pastProducts] = await Promise.all([
+		props.upcoming,
+		props.past,
+		props.products,
+		props.pastProducts,
+	]);
+	return (
+		<Timeline
+			past={past}
+			upcoming={upcoming?.releases ?? []}
+			products={{ past: pastProducts, upcoming: products?.releases ?? [] }}
+		/>
+	);
 }
 
+/** The lab or company behind a release. */
 function labName(slug: string) {
-	return labs.find((lab) => lab.slug === slug)?.name ?? "";
+	return [...labs, ...makers].find((lab) => lab.slug === slug)?.name ?? "";
 }
 
-async function PastReleases(props: { load: Promise<PastRelease[]> }) {
-	const past = await props.load;
+async function PastReleases(props: {
+	models: Promise<PastRelease[]>;
+	products: Promise<PastRelease[]>;
+}) {
+	const past = (await Promise.all([props.models, props.products]))
+		.flat()
+		.sort((a, b) => b.date.localeCompare(a.date));
 	if (past.length === 0) return null;
 
 	return (
@@ -796,9 +868,9 @@ async function PastReleases(props: { load: Promise<PastRelease[]> }) {
 					<table>
 						<thead>
 							<tr>
-								<th>Model</th>
-								<th>Lab</th>
-								<th>Released</th>
+								<th>Release</th>
+								<th>From</th>
+								<th>Date</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -813,15 +885,16 @@ async function PastReleases(props: { load: Promise<PastRelease[]> }) {
 					</table>
 				</div>
 				<p class="muted">
-					Most dates are from the release notes of{" "}
+					Most model dates are from the release notes of{" "}
 					{historySources.map(({ name, url }, i) => (
 						<>
 							{i === 0 ? "" : i === historySources.length - 1 ? ", and " : ", "}
 							<a href={url}>{name}</a>
 						</>
 					))}
-					. The rest are from Wikipedia and news reports. New releases are added
-					from Polymarket, sometimes a day or so after the launch.
+					. The rest are from Wikipedia and news reports. Products and new
+					models are added from Polymarket, sometimes a day or so after the
+					launch.
 				</p>
 			</details>
 		</section>
@@ -831,8 +904,7 @@ async function PastReleases(props: { load: Promise<PastRelease[]> }) {
 /** Lists what is next for a company that is also an AI lab. */
 async function UpcomingModels(props: { slug: string }, c: Context) {
 	if (!labs.some(({ slug }) => slug === props.slug)) return null;
-	const loaded = await loadReleases();
-	if (!loaded) skipCache(c);
+	const loaded = await loadReleases(c);
 	const dated = (loaded?.releases ?? []).filter(
 		({ lab, median }) => lab === props.slug && median,
 	);
@@ -857,34 +929,61 @@ async function UpcomingModels(props: { slug: string }, c: Context) {
 	);
 }
 
-async function ReleaseList(
-	props: {
-		load: ReturnType<typeof loadReleases>;
-		history: ReturnType<typeof loadReleaseOdds>;
-	},
-	c: Context,
-) {
-	const [loaded, history] = await Promise.all([props.load, props.history]);
-	if (!loaded) {
-		skipCache(c);
-		return <p>Release markets are temporarily unavailable.</p>;
-	}
-
+async function ReleaseList(props: {
+	models: Promise<Upcoming | null>;
+	products: Promise<Upcoming | null>;
+	history: ReturnType<typeof loadReleaseOdds>;
+}) {
+	const [models, products, history] = await Promise.all([
+		props.models,
+		props.products,
+		props.history,
+	]);
+	const updated = (models ?? products)?.fetchedAt;
 	return (
 		<>
+			<ReleaseSection title="AI models" upcoming={models} history={history} />
+			<ReleaseSection title="Products" upcoming={products} history={history} />
+			{updated ? (
+				<p class="muted">
+					Open a release for its odds. Updated {formatDateTime(updated)}.
+				</p>
+			) : null}
+		</>
+	);
+}
+
+/** Releases with a date by month, beside those without one. */
+function ReleaseSection(props: {
+	title: string;
+	upcoming: Upcoming | null;
+	history: OddsHistory | null;
+}) {
+	const { title, upcoming, history } = props;
+	const id = title.toLowerCase().replaceAll(" ", "-");
+	if (!upcoming) {
+		return (
+			<section id={id}>
+				<h2>{title}</h2>
+				<p>These markets are temporarily unavailable.</p>
+			</section>
+		);
+	}
+
+	const { releases: all, waiting } = upcoming;
+	if (all.length + waiting.length === 0) return null;
+	const columns = [true, false]
+		.map((dated) => all.filter(({ median }) => (median != null) === dated))
+		.filter((some) => some.length > 0);
+	return (
+		<section id={id}>
+			<h2>{title}</h2>
 			<div class="columns">
-				{[true, false].map((dated) => (
+				{columns.map((some) => (
 					<div>
-						{[
-							...Map.groupBy(
-								loaded.releases.filter(
-									({ median }) => (median != null) === dated,
-								),
-								releaseMonth,
-							),
-						].map(([month, all]) => (
+						{[...Map.groupBy(some, releaseMonth)].map(([month, all]) => (
 							<section class="list releases">
-								<h2>{month}</h2>
+								<h3>{month}</h3>
 								<div>
 									{all.map((release) => (
 										<ReleaseEstimate release={release} history={history} />
@@ -895,10 +994,21 @@ async function ReleaseList(
 					</div>
 				))}
 			</div>
-			<p class="muted">
-				Open a model for its odds. Updated {formatDateTime(loaded.fetchedAt)}.
-			</p>
-		</>
+			{waiting.length > 0 ? (
+				<p class="muted">
+					New markets without real odds yet:{" "}
+					{waiting.map(({ name, url }, i) => (
+						<>
+							{i > 0 ? ", " : ""}
+							<a href={url} target="_blank" rel="noreferrer">
+								{name}
+							</a>
+						</>
+					))}
+					.
+				</p>
+			) : null}
+		</section>
 	);
 }
 
@@ -1559,11 +1669,17 @@ async function saveForecasts(observedAt: Date) {
 	const [releases, gpuPrices] = await Promise.all(
 		[
 			async () => {
-				const [{ markets }] = await Promise.all([
+				const [{ markets }, products] = await Promise.all([
 					fetchReleaseMarkets(),
+					// The models are saved even if the products are not available.
+					fetchProductMarkets().catch((error) => {
+						console.error(error);
+						return { markets: [] };
+					}),
 					tables,
 				]);
-				return recordReleases(markets, observedAt);
+				if (markets.length === 0) throw new Error("No models were available.");
+				return recordReleases([...markets, ...products.markets], observedAt);
 			},
 			async () => {
 				const [{ markets }] = await Promise.all([fetchGpuMarkets(), tables]);
@@ -2421,8 +2537,9 @@ export const accuracy = Route.get("/releases/accuracy").use((c) => {
 				</p>
 				<p>
 					Several deadlines can depend on one release, so these are fewer
-					independent results than the counts suggest. GPU prices and IPO dates
-					are not scored yet, because too few of their markets have settled.
+					independent results than the counts suggest. Products, GPU prices, and
+					IPO dates are not scored yet, because too few of their markets have
+					settled.
 				</p>
 			</footer>
 		</ReleasesPage>
@@ -2742,12 +2859,19 @@ export const status = Route.get("/api/status").use(async (c) => {
 				: [...problems, "Rai found no IPO date markets."],
 		() => ["Rai could not load the IPO date markets."],
 	);
+	const productCheck = fetchProductMarkets().then(
+		({ markets }) =>
+			markets.length > 0 ? [] : ["Rai found no product release markets."],
+		() => ["Rai could not load the product release markets."],
+	);
 	const [catalog, recorded, latest] = await Promise.all([
 		getCatalog(),
 		getRecordedCompanies(),
 		getLatestRun(),
 	]).catch(() => []);
-	const marketProblems = (await Promise.all([gpuCheck, ipoCheck])).flat();
+	const marketProblems = (
+		await Promise.all([gpuCheck, ipoCheck, productCheck])
+	).flat();
 	if (!catalog || !recorded) {
 		return c.json(
 			{ ok: false, problems: ["Rai could not load its companies."] },

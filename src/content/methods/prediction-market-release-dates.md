@@ -27,6 +27,8 @@ A “+” in a name, as in “5.3+”, means that version or any higher one coun
 
 Rai uses the bid–ask midpoint when the two are at most 10 percentage points apart. Otherwise it uses the last trade, moved inside the current bid and ask if needed, then Polymarket’s Gamma “Yes” price. A model with a wider quote is marked with an asterisk, because its date is less reliable.
 
+New markets open with a quote of about 2% to 98%, whose midpoint looks like an even chance but is nobody’s forecast. A deadline that has never traded is left out until its quote is at most 25 points wide.
+
 ## 3. Make the chances consistent
 
 A model released by January is also released by February, so a later deadline can never be less likely. Thin markets sometimes price it that way. When they do, Rai averages the neighboring chances that conflict, which is the smallest change that puts them in order.
@@ -46,6 +48,10 @@ For example, with a 30% chance by January 31 and 70% by February 28, the chance 
 ## 5. Stop at the last deadline
 
 When the last deadline is still below 50%, no market says when the model will arrive. Rai shows “After” that deadline, and lists the model under “No date yet”, instead of guessing.
+
+## Products
+
+The same method gives dates for products, such as Tesla’s Optimus or the next iPhone, from open events that ask when a product will be released, delivered, or shipped. Each market’s rules decide what counts. For Optimus, people must be able to buy or preorder one with a payment, so a demo is not enough. Products are not part of the accuracy scores yet.
 
 ## IPO dates
 

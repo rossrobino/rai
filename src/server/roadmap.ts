@@ -143,6 +143,12 @@ export const shipped: Array<{ date: string; title: string; summary: string }> =
 	[
 		{
 			date: "2026-12-31",
+			title: "Product releases",
+			summary:
+				"When products such as Tesla’s Optimus and the next iPhone may be out, beside the AI models.",
+		},
+		{
+			date: "2026-12-31",
 			title: "Accuracy",
 			summary:
 				"How past forecasts of AI model releases compared with what happened, and how often the odds came true.",
